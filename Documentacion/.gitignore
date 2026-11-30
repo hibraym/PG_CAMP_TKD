@@ -1,0 +1,7 @@
+# Respaldos de Draw.io
+*.drawio.bkp
+*.bkp
+
+# Archivos temporales
+*.tmp
+*.bak
