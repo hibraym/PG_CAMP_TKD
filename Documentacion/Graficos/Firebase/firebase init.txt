@@ -1,0 +1,124 @@
+D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD\Codigo>firebase init
+
+     ######## #### ########  ######## ########     ###     ######  ########
+     ##        ##  ##     ## ##       ##     ##  ##   ##  ##       ##
+     ######    ##  ########  ######   ########  #########  ######  ######
+     ##        ##  ##    ##  ##       ##     ## ##     ##       ## ##
+     ##       #### ##     ## ######## ########  ##     ##  ######  ########
+
+You're about to initialize a Firebase project in this directory:
+
+  D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD\Codigo
+
+Before we get started, keep in mind:
+
+  * You are currently outside your home directory
+
+√ Are you ready to proceed? Yes
+√ Which Firebase features do you want to set up for this directory? Press Space to select features, then Enter to confirm your choices. Firestore: Configure security rules and indexes files for Firestore,
+Functions: Configure a Cloud Functions directory and its files, App Hosting: Set up deployments for full-stack web apps (supports server-side rendering), Hosting: Set up deployments for static web apps,
+Storage: Configure a security rules file for Cloud Storage, Emulators: Set up local emulators for Firebase products, Realtime Database: Configure a security rules file for Realtime Database and (optionally)
+provision default instance, Authentication: Set up Firebase Authentication
+
+=== Project Setup
+
+First, let's associate this project directory with a Firebase project.
+You can create multiple project aliases by running firebase use --add,
+
+i  Using project camp-tkd (CAMP-TKD) .
+
+=== Firestore Setup
+i  firestore: ensuring required API firestore.googleapis.com is enabled...
+√ Please select the location of your Firestore database: nam5
+
+Firestore Security Rules allow you to define how and when to allow
+requests. You can keep these rules in your project directory
+and publish them with firebase deploy.
+
+√ What file should be used for Firestore Rules? firestore.rules
+√ File firestore.rules already exists. Overwrite? No
+i  Skipping write of firestore.rules
+
+Firestore indexes allow you to perform complex queries while
+maintaining performance that scales with the size of the result
+set. You can keep index definitions in your project directory
+and publish them with firebase deploy.
+
+√ What file should be used for Firestore indexes? firestore.indexes.json
+i  firestore.indexes.json is unchanged
+
+=== Functions Setup
+Let's create a new codebase for your functions.
+A directory corresponding to the codebase will be created in your project
+with sample code pre-configured.
+
+See https://firebase.google.com/docs/functions/organize-functions for
+more information on organizing your functions using codebases.
+
+Functions can be deployed with firebase deploy.
+
+√ What language would you like to use to write Cloud Functions? TypeScript
+√ Do you want to use ESLint to catch probable bugs and enforce style? Yes
+i  functions/.eslintrc.js is unchanged
+i  functions/tsconfig.dev.json is unchanged
+i  functions/package.json is unchanged
+i  functions/tsconfig.json is unchanged
+i  functions/src/index.ts is unchanged
+i  functions/.gitignore is unchanged
+√ Do you want to install dependencies with npm now? Yes
+npm notice Beginning October 4, 2021, all connections to the npm registry - including for package installation - must use TLS 1.2 or higher. You are currently using plaintext http to connect. Please visit the GitHub blog for more information: https://github.blog/2021-08-23-npm-registry-deprecating-tls-1-0-tls-1-1/
+
+up to date in 10s
+
+213 packages are looking for funding
+  run `npm fund` for details
+
+=== App Hosting Setup
+i  This command links your local project to Firebase App Hosting. You will be able to deploy your web app with `firebase deploy` after setup.
+√ Please select an option Create a new backend
+i  === Set up your backend
+√ Select a primary region to host your backend:
+ us-east4
++  Location set to us-east4.
+
+√ Provide a name for your backend [3-30 characters] backcampeonatotkd
++  Name set to backcampeonatotkd
+
++  Created a new Firebase web app named "backcampeonatotkd"
+√ Which runtime do you want to use? nodejs22 - Enables Automatic Base Image Updates
+√ Successfully created backend!
+        projects/camp-tkd/locations/us-east4/backends/backcampeonatotkd
+
+i  === Deploy local source setup
+√ Specify your app's root directory relative to your firebase.json directory /
++  Wrote configuration info to firebase.json
+i  Writing default settings to apphosting.yaml...
++  Wrote D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD\Codigo\apphosting.yaml
++  Firebase initialization complete!
+
+=== Hosting Setup
+
+√ Detected a Next.js codebase with SSR features. We can't guarantee that this site will work on Firebase Hosting, which is optimized for static sites. Another product, Firebase App Hosting, was designed for
+SSR web apps. Would you like to use App Hosting instead? Learn more here: https://firebase.google.com/docs/app-hosting/product-comparison#hostings Yes
+
+=== App Hosting Setup
+i  This command links your local project to Firebase App Hosting. You will be able to deploy your web app with `firebase deploy` after setup.
+√ Please select an option Link to an existing backend
+√ Which backend would you like to link? backcampeonatotkd
+i  === Deploy local source setup
+√ Specify your app's root directory relative to your firebase.json directory /
++  Wrote configuration info to firebase.json
+i  Writing default settings to apphosting.yaml...
+i  D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD\Codigo\apphosting.yaml is unchanged
++  Firebase initialization complete!
+
+=== Storage Setup
+
+Firebase Storage Security Rules allow you to define how and when to allow
+uploads and downloads. You can keep these rules in your project directory
+and publish them with firebase deploy.
+
+i  storage: ensuring required API firebasestorage.googleapis.com is enabled...
+!  storage: missing required API firebasestorage.googleapis.com. Enabling now...
+
+Error: Firebase Storage has not been set up on project 'camp-tkd'. Go to https://console.firebase.google.com/project/camp-tkd/storage and click 'Get Started' to set up Firebase Storage.

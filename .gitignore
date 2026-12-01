@@ -1,0 +1,32 @@
+# Dependencias
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Compilaciones
+dist/
+build/
+
+# Firebase
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Credenciales privadas
+*firebase-adminsdk*.json
+
+# Archivos temporales
+*.log
+*.bkp
+*.tmp
+
+# Windows
+Thumbs.db
+Desktop.ini

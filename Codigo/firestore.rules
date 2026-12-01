@@ -1,0 +1,290 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (ADTKDLP - camp-tkd)
+// ===============================================================
+//
+// Collection: categorias
+// Document ID: {categoriaId} (e.g. "CADETE_WELTER")
+// Fields:
+//   - id: string (required, 1..80 chars)
+//   - campeonatoId: string (required, 1..80 chars)
+//   - modalidad: string (required, enum: ['KYORUGUI', 'POOMSAE'])
+//   - genero: string (required, enum: ['MASCULINO', 'FEMENINO'])
+//   - rangoEdad: string (required, enum of RangoEdad)
+//   - categoriaGrado: string (required, enum: ['FOMENTO', 'INICIAL', 'INTERMEDIO', 'AVANZADO'])
+//   - nombreDivisionPeso: string (optional, enum of DivisionPesoNombre)
+//   - pesoMinKg: number | null (optional, >= 0 and <= 300)
+//   - pesoMaxKg: number | null (optional, >= 0 and <= 999)
+//   - descripcion: string (required, 1..200 chars)
+//   - activa: bool (optional)
+//   - actualizadoEn: string (optional, <= 40 chars)
+//
+// Collection: usuarios
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - id: string (required, matches userId)
+//   - nombreVisible: string (required, 1..120 chars)
+//   - correo: string (required, email <= 120 chars)
+//   - rol: string (required, enum of RolUsuario)
+//   - clubId: string | null (optional, <= 80 chars)
+//   - clubNombre: string | null (optional, <= 120 chars)
+//   - activo: bool (required)
+//   - actualizadoEn: string (optional, <= 40 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('id' in request.resource.data) || request.resource.data.id == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('id' in request.resource.data) || request.resource.data.id == resource.data.id;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(data, field, minLen, maxLen) {
+      return data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    function obtenerRol() {
+      return isAuthenticated() && ('rol' in request.auth.token) ? request.auth.token.rol : null;
+    }
+
+    function esPresidente() {
+      return isAuthenticated() && (
+        obtenerRol() == 'PRESIDENTE' ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'hibraym.udabol@gmail.com') ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'presidente@tkdlapaz.bo')
+      );
+    }
+
+    function esInstructor() {
+      return isAuthenticated() && obtenerRol() == 'INSTRUCTOR';
+    }
+
+    function esJuezTatami() {
+      return isAuthenticated() && obtenerRol() == 'ASISTENTE_TECNICO_JUEZ';
+    }
+
+    function esAsistenteInspeccion() {
+      return isAuthenticated() && obtenerRol() == 'ASISTENTE_TECNICO_INSPECCION';
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidCategoria(data) {
+      let allowedFields = [
+        'id',
+        'campeonatoId',
+        'modalidad',
+        'genero',
+        'rangoEdad',
+        'categoriaGrado',
+        'nombreDivisionPeso',
+        'pesoMinKg',
+        'pesoMaxKg',
+        'descripcion',
+        'activa',
+        'actualizadoEn'
+      ];
+      let requiredFields = [
+        'id',
+        'campeonatoId',
+        'modalidad',
+        'genero',
+        'rangoEdad',
+        'categoriaGrado',
+        'descripcion'
+      ];
+      let validModalidades = ['KYORUGUI', 'POOMSAE'];
+      let validGeneros = ['MASCULINO', 'FEMENINO'];
+      let validRangosEdad = [
+        'PRE_INFANTIL_A',
+        'PRE_INFANTIL_B',
+        'INFANTIL',
+        'CADETE',
+        'JUVENIL',
+        'MAYOR',
+        'MASTER_U45',
+        'MASTER_U55',
+        'MASTER_PLUS55'
+      ];
+      let validGrados = ['FOMENTO', 'INICIAL', 'INTERMEDIO', 'AVANZADO'];
+      let validDivisiones = [
+        'FIN',
+        'FLY',
+        'BANTAM',
+        'FEATHER',
+        'LIGHT',
+        'LIGHT_WELTER',
+        'WELTER',
+        'LIGHT_MIDDLE',
+        'MIDDLE',
+        'LIGHT_HEAVY',
+        'HEAVY',
+        'LIBRE'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data, 'id', 1, 80) &&
+             validStringLength(data, 'campeonatoId', 1, 80) &&
+             data.modalidad in validModalidades &&
+             data.genero in validGeneros &&
+             data.rangoEdad in validRangosEdad &&
+             data.categoriaGrado in validGrados &&
+             validStringLength(data, 'descripcion', 1, 200) &&
+             (!('nombreDivisionPeso' in data) || data.nombreDivisionPeso == null || data.nombreDivisionPeso in validDivisiones) &&
+             (!('pesoMinKg' in data) || data.pesoMinKg == null || (data.pesoMinKg is number && data.pesoMinKg >= 0 && data.pesoMinKg <= 300)) &&
+             (!('pesoMaxKg' in data) || data.pesoMaxKg == null || (data.pesoMaxKg is number && data.pesoMaxKg >= 0 && data.pesoMaxKg <= 999)) &&
+             (!('pesoMinKg' in data) || !('pesoMaxKg' in data) || data.pesoMinKg == null || data.pesoMaxKg == null || data.pesoMaxKg >= data.pesoMinKg) &&
+             (!('activa' in data) || data.activa is bool) &&
+             (!('actualizadoEn' in data) || (data.actualizadoEn is string && data.actualizadoEn.size() <= 40));
+    }
+
+    function isValidUsuario(data) {
+      let allowedFields = [
+        'id',
+        'nombreVisible',
+        'correo',
+        'rol',
+        'clubId',
+        'clubNombre',
+        'activo',
+        'actualizadoEn'
+      ];
+      let requiredFields = ['id', 'nombreVisible', 'correo', 'rol', 'activo'];
+      let validRoles = [
+        'PRESIDENTE',
+        'INSTRUCTOR',
+        'ASISTENTE_TECNICO_JUEZ',
+        'ASISTENTE_TECNICO_INSPECCION',
+        'PUBLICO_COMPETIDOR'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data, 'id', 1, 128) &&
+             validStringLength(data, 'nombreVisible', 1, 120) &&
+             validStringLength(data, 'correo', 3, 120) &&
+             data.rol in validRoles &&
+             data.activo is bool &&
+             (!('clubId' in data) || data.clubId == null || (data.clubId is string && data.clubId.size() <= 80)) &&
+             (!('clubNombre' in data) || data.clubNombre == null || (data.clubNombre is string && data.clubNombre.size() <= 120)) &&
+             (!('actualizadoEn' in data) || (data.actualizadoEn is string && data.actualizadoEn.size() <= 40));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Categorías Reglamentarias WT / ADTKDLP
+    // Lectura para usuarios autenticados; creación, modificación y eliminación exclusivas del Presidente/Admin
+    match /categorias/{categoriaId} {
+      allow read: if isAuthenticated();
+      allow create: if esPresidente() &&
+                       isValidCategoria(request.resource.data) &&
+                       request.resource.data.id == categoriaId;
+      allow update: if esPresidente() &&
+                       isValidCategoria(request.resource.data) &&
+                       request.resource.data.id == resource.data.id;
+      allow delete: if esPresidente();
+    }
+
+    // 2. Usuarios y Roles (contiene PII: correo)
+    // Solo el propietario del documento o el Presidente pueden leerlo;
+    // el propietario solo puede crear/actualizar perfil no privilegiado sin escalar rol.
+    match /usuarios/{userId} {
+      allow read: if isOwner(userId) || esPresidente();
+      allow create: if isValidUsuario(request.resource.data) && (
+                       esPresidente() ||
+                       (isOwner(userId) && uidUnchanged() && request.resource.data.rol == 'PUBLICO_COMPETIDOR')
+                     );
+      allow update: if isValidUsuario(request.resource.data) && uidNotModified() && (
+                       esPresidente() ||
+                       (isOwner(userId) && request.resource.data.rol == resource.data.rol && request.resource.data.activo == resource.data.activo)
+                     );
+      allow delete: if esPresidente();
+    }
+
+    // 3. Clubes y Asociaciones Municipales
+    match /clubes/{clubId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente();
+    }
+    match /asociaciones/{asocId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente();
+    }
+
+    // 4. Competidores e Inscripciones
+    match /competidores/{competidorId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente() || esInstructor();
+    }
+    match /inscripciones/{inscripcionId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente() || esInstructor();
+    }
+
+    // 5. Llaves y Combates
+    match /llaves/{llaveId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente();
+    }
+    match /combates/{combateId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if esPresidente();
+      allow update: if esPresidente() || esJuezTatami();
+    }
+
+    // 6. Pesajes y Equipos de Protección
+    match /pesajes/{pesajeId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente() || esAsistenteInspeccion();
+    }
+    match /inspecciones/{inspeccionId} {
+      allow read: if isAuthenticated();
+      allow write: if esPresidente() || esAsistenteInspeccion();
+    }
+
+    // 7. Auditoría
+    match /auditoria/{eventoId} {
+      allow read: if esPresidente();
+      allow create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    // Denegar por defecto cualquier otra ruta
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

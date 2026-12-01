@@ -1,0 +1,202 @@
+D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD>git status
+On branch main
+Your branch is ahead of 'origin/main' by 2 commits.
+  (use "git push" to publish your local commits)
+
+Changes not staged for commit:
+  (use "git add/rm <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+        modified:   Codigo/.next/app-build-manifest.json
+        modified:   Codigo/.next/build-manifest.json
+        modified:   Codigo/.next/cache/.tsbuildinfo
+        modified:   Codigo/.next/cache/webpack/client-development/0.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/1.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/2.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/3.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/4.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/5.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/6.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/index.pack.gz
+        modified:   Codigo/.next/cache/webpack/client-development/index.pack.gz.old
+        modified:   Codigo/.next/cache/webpack/client-production/0.pack
+        modified:   Codigo/.next/cache/webpack/client-production/1.pack
+        modified:   Codigo/.next/cache/webpack/client-production/10.pack
+        modified:   Codigo/.next/cache/webpack/client-production/11.pack
+        modified:   Codigo/.next/cache/webpack/client-production/19.pack
+        modified:   Codigo/.next/cache/webpack/client-production/2.pack
+        modified:   Codigo/.next/cache/webpack/client-production/3.pack
+        modified:   Codigo/.next/cache/webpack/client-production/5.pack
+        modified:   Codigo/.next/cache/webpack/client-production/9.pack
+        modified:   Codigo/.next/cache/webpack/client-production/index.pack
+        modified:   Codigo/.next/cache/webpack/client-production/index.pack.old
+        modified:   Codigo/.next/cache/webpack/server-development/0.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/1.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/2.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/3.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/4.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/5.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/6.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/index.pack.gz
+        modified:   Codigo/.next/cache/webpack/server-development/index.pack.gz.old
+        modified:   Codigo/.next/cache/webpack/server-production/0.pack
+        modified:   Codigo/.next/cache/webpack/server-production/14.pack
+        modified:   Codigo/.next/cache/webpack/server-production/17.pack
+        modified:   Codigo/.next/cache/webpack/server-production/2.pack
+        modified:   Codigo/.next/cache/webpack/server-production/4.pack
+        modified:   Codigo/.next/cache/webpack/server-production/6.pack
+        modified:   Codigo/.next/cache/webpack/server-production/8.pack
+        modified:   Codigo/.next/cache/webpack/server-production/index.pack
+        modified:   Codigo/.next/cache/webpack/server-production/index.pack.old
+        modified:   Codigo/.next/server/app-paths-manifest.json
+        modified:   Codigo/.next/server/app/page.js
+        modified:   Codigo/.next/server/app/page_client-reference-manifest.js
+        modified:   Codigo/.next/server/interception-route-rewrite-manifest.js
+        modified:   Codigo/.next/server/middleware-build-manifest.js
+        modified:   Codigo/.next/server/middleware-react-loadable-manifest.js
+        modified:   Codigo/.next/server/next-font-manifest.js
+        modified:   Codigo/.next/server/pages-manifest.json
+        modified:   Codigo/.next/server/server-reference-manifest.js
+        modified:   Codigo/.next/server/server-reference-manifest.json
+        deleted:    Codigo/.next/server/vendor-chunks/@firebase.js
+        deleted:    Codigo/.next/server/vendor-chunks/@grpc.js
+        deleted:    Codigo/.next/server/vendor-chunks/@opentelemetry.js
+        deleted:    Codigo/.next/server/vendor-chunks/@protobufjs.js
+        deleted:    Codigo/.next/server/vendor-chunks/@swc.js
+        deleted:    Codigo/.next/server/vendor-chunks/firebase.js
+        deleted:    Codigo/.next/server/vendor-chunks/idb.js
+        deleted:    Codigo/.next/server/vendor-chunks/lodash.camelcase.js
+        deleted:    Codigo/.next/server/vendor-chunks/long.js
+        deleted:    Codigo/.next/server/vendor-chunks/lucide-react.js
+        deleted:    Codigo/.next/server/vendor-chunks/next.js
+        deleted:    Codigo/.next/server/vendor-chunks/protobufjs.js
+        deleted:    Codigo/.next/server/vendor-chunks/re2js.js
+        deleted:    Codigo/.next/server/vendor-chunks/tslib.js
+        modified:   Codigo/.next/server/webpack-runtime.js
+        deleted:    Codigo/.next/static/chunks/app-pages-internals.js
+        deleted:    Codigo/.next/static/chunks/app/layout.js
+        deleted:    Codigo/.next/static/chunks/app/page.js
+        deleted:    Codigo/.next/static/chunks/main-app.js
+        deleted:    Codigo/.next/static/chunks/polyfills.js
+        deleted:    Codigo/.next/static/chunks/webpack.js
+        deleted:    Codigo/.next/static/css/app/layout.css
+        deleted:    Codigo/.next/static/development/_buildManifest.js
+        deleted:    Codigo/.next/static/development/_ssgManifest.js
+        deleted:    Codigo/.next/static/webpack/633457081244afec._.hot-update.json
+        deleted:    Codigo/.next/static/webpack/app/layout.eb12646afa5f9efe.hot-update.js
+        deleted:    Codigo/.next/static/webpack/eb12646afa5f9efe.webpack.hot-update.json
+        deleted:    Codigo/.next/static/webpack/webpack.eb12646afa5f9efe.hot-update.js
+        modified:   Codigo/.next/trace
+        deleted:    Codigo/.next/types/app/layout.ts
+        modified:   Codigo/firebase.json
+        modified:   Codigo/firestore.indexes.json
+        modified:   Codigo/firestore.rules
+        modified:   Codigo/next.config.mjs
+        modified:   Codigo/src/app/globals.css
+        modified:   Codigo/src/app/page.tsx
+        modified:   Codigo/src/components/Navbar.tsx
+        modified:   Codigo/src/components/views/BracketsView.tsx
+        modified:   Codigo/src/context/ChampionshipContext.tsx
+        modified:   Codigo/src/lib/firebase/authService.ts
+        modified:   Codigo/src/lib/mockData.ts
+        modified:   Codigo/src/types/index.ts
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+        Codigo/.next/BUILD_ID
+        Codigo/.next/app-path-routes-manifest.json
+        Codigo/.next/cache/webpack/client-development/10.pack.gz
+        Codigo/.next/cache/webpack/client-development/11.pack.gz
+        Codigo/.next/cache/webpack/client-development/12.pack.gz
+        Codigo/.next/cache/webpack/client-development/13.pack.gz
+        Codigo/.next/cache/webpack/client-development/7.pack.gz
+        Codigo/.next/cache/webpack/client-development/8.pack.gz
+        Codigo/.next/cache/webpack/client-development/9.pack.gz
+        Codigo/.next/cache/webpack/server-development/10.pack.gz
+        Codigo/.next/cache/webpack/server-development/11.pack.gz
+        Codigo/.next/cache/webpack/server-development/12.pack.gz
+        Codigo/.next/cache/webpack/server-development/13.pack.gz
+        Codigo/.next/cache/webpack/server-development/14.pack.gz
+        Codigo/.next/cache/webpack/server-development/15.pack.gz
+        Codigo/.next/cache/webpack/server-development/16.pack.gz
+        Codigo/.next/cache/webpack/server-development/17.pack.gz
+        Codigo/.next/cache/webpack/server-development/7.pack.gz
+        Codigo/.next/cache/webpack/server-development/8.pack.gz
+        Codigo/.next/cache/webpack/server-development/9.pack.gz
+        Codigo/.next/cache/webpack/server-production/18.pack
+        Codigo/.next/cache/webpack/server-production/19.pack
+        Codigo/.next/cache/webpack/server-production/20.pack
+        Codigo/.next/cache/webpack/server-production/21.pack
+        Codigo/.next/export-detail.json
+        Codigo/.next/export-marker.json
+        Codigo/.next/images-manifest.json
+        Codigo/.next/next-minimal-server.js.nft.json
+        Codigo/.next/next-server.js.nft.json
+        Codigo/.next/prerender-manifest.json
+        Codigo/.next/required-server-files.json
+        Codigo/.next/routes-manifest.json
+        Codigo/.next/server/app/_not-found.html
+        Codigo/.next/server/app/_not-found.meta
+        Codigo/.next/server/app/_not-found.rsc
+        Codigo/.next/server/app/_not-found/
+        Codigo/.next/server/app/control.html
+        Codigo/.next/server/app/control.meta
+        Codigo/.next/server/app/control.rsc
+        Codigo/.next/server/app/control/
+        Codigo/.next/server/app/gestion.html
+        Codigo/.next/server/app/gestion.meta
+        Codigo/.next/server/app/gestion.rsc
+        Codigo/.next/server/app/gestion/
+        Codigo/.next/server/app/index.html
+        Codigo/.next/server/app/index.meta
+        Codigo/.next/server/app/index.rsc
+        Codigo/.next/server/app/page.js.nft.json
+        Codigo/.next/server/app/reportes.html
+        Codigo/.next/server/app/reportes.meta
+        Codigo/.next/server/app/reportes.rsc
+        Codigo/.next/server/app/reportes/
+        Codigo/.next/server/chunks/
+        Codigo/.next/server/font-manifest.json
+        Codigo/.next/server/functions-config-manifest.json
+        Codigo/.next/server/pages/
+        Codigo/.next/static/IkldtEZ8IzL0lWwEhhCH5/
+        Codigo/.next/static/chunks/0e142730-a91d7af72faea754.js
+        Codigo/.next/static/chunks/117-6ea13c64e5d45a8b.js
+        Codigo/.next/static/chunks/24-3e8fdaa74ff57868.js
+        Codigo/.next/static/chunks/4-062334c15a0ae34d.js
+        Codigo/.next/static/chunks/429-c2dd8d23bf6dc370.js
+        Codigo/.next/static/chunks/442-dbf26220bb9200e9.js
+        Codigo/.next/static/chunks/52268521-2481d3272045a1d5.js
+        Codigo/.next/static/chunks/865-28c35562bb79b3ba.js
+        Codigo/.next/static/chunks/8d3c1f2c-2adbccfe685b22e4.js
+        Codigo/.next/static/chunks/app/_not-found/
+        Codigo/.next/static/chunks/app/control/
+        Codigo/.next/static/chunks/app/gestion/
+        Codigo/.next/static/chunks/app/layout-24dd09c880711def.js
+        Codigo/.next/static/chunks/app/page-d7a6264703bb3de3.js
+        Codigo/.next/static/chunks/app/reportes/
+        Codigo/.next/static/chunks/fd9d1056-65da5c49987f92a0.js
+        Codigo/.next/static/chunks/framework-f66176bb897dc684.js
+        Codigo/.next/static/chunks/main-app-eb94f61a9b09c294.js
+        Codigo/.next/static/chunks/main-fbd3b1183b7a7add.js
+        Codigo/.next/static/chunks/pages/
+        Codigo/.next/static/chunks/polyfills-42372ed130431b0a.js
+        Codigo/.next/static/chunks/webpack-a3c37fcbf859f6f9.js
+        Codigo/.next/static/css/9db062c670276ef2.css
+        Codigo/.next/types/app/control/
+        Codigo/.next/types/app/gestion/
+        Codigo/.next/types/app/reportes/
+        Codigo/out/
+        Codigo/src/app/control/
+        Codigo/src/app/gestion/
+        Codigo/src/app/reportes/
+        Codigo/src/components/AppShell.tsx
+        Codigo/src/components/views/HorariosReportView.tsx
+        Codigo/src/components/views/RankingReportView.tsx
+        Codigo/src/components/views/ReportesHubView.tsx
+        Codigo/src/components/views/control/
+        Codigo/src/components/views/gestion/
+        Codigo/src/lib/firebase/categoriasService.ts
+        Codigo/tsconfig.tsbuildinfo
+        Documentacion/~$oyecto de grado Hibraym.docx
+
+no changes added to commit (use "git add" and/or "git commit -a")

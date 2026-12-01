@@ -1,0 +1,202 @@
+// Modelos de datos del Sistema Web de Gestión de Campeonatos de Taekwondo
+// Caso: Asociación Departamental de Taekwondo de La Paz (ADTKDLP)
+
+export type Modalidad = 'KYORUGUI' | 'POOMSAE';
+export type Genero = 'MASCULINO' | 'FEMENINO';
+
+export type CategoriaGrado = 'FOMENTO' | 'INICIAL' | 'INTERMEDIO' | 'AVANZADO';
+
+export type RangoEdad = 
+  | 'PRE_INFANTIL_A' // 6-7 años
+  | 'PRE_INFANTIL_B' // 8-9 años
+  | 'INFANTIL'        // 10-11 años
+  | 'CADETE'          // 12-14 años
+  | 'JUVENIL'         // 15-17 años
+  | 'MAYOR'           // 18+ años
+  | 'MASTER_U45'      // 35-44 años
+  | 'MASTER_U55'      // 45-54 años
+  | 'MASTER_PLUS55';  // 55+ años
+
+export type DivisionPesoNombre = 
+  | 'FIN'
+  | 'FLY'
+  | 'BANTAM'
+  | 'FEATHER'
+  | 'LIGHT'
+  | 'LIGHT_WELTER'
+  | 'WELTER'
+  | 'LIGHT_MIDDLE'
+  | 'MIDDLE'
+  | 'LIGHT_HEAVY'
+  | 'HEAVY'
+  | 'LIBRE';
+
+export type RolUsuario = 
+  | 'PRESIDENTE'                   // Organizador / ADTKDLP: Acceso total a todos los módulos
+  | 'INSTRUCTOR'                   // Entrenador / Club: Solo inscripción de atletas de su club
+  | 'ASISTENTE_TECNICO_JUEZ'       // Mesa de Tatami: Solo registro y actualización de resultados
+  | 'ASISTENTE_TECNICO_INSPECCION' // Pesaje y Equipamiento: Solo pesaje oficial y chequeo de equipo
+  | 'PUBLICO_COMPETIDOR';          // Competidor y público: Solo consulta de horarios y resultados en vivo
+
+export interface Usuario {
+  id: string;
+  nombreVisible: string;
+  correo: string;
+  rol: RolUsuario;
+  clubId?: string;
+  clubNombre?: string;
+  activo: boolean;
+}
+
+export interface AsociacionMunicipal {
+  id: string;
+  nombre: string;
+  municipio: string;
+}
+
+export interface Club {
+  id: string;
+  nombre: string;
+  municipioId: string;
+  entrenadorNombre: string;
+  email: string; // Email del instructor/club para acceso según su rol
+  telefonoContacto: string;
+  activo: boolean;
+}
+
+export interface Competidor {
+  id: string;
+  clubId: string;
+  nombre: string;
+  apellidos: string;
+  ci: string;
+  email: string; // Email del competidor para acceso al sistema y notificaciones
+  fechaNacimiento: string; // YYYY-MM-DD
+  genero: Genero;
+  gradoCinturon: string; // Ej: "Blanco", "Amarillo", "Verde", "Rojo", "Negro 1er Dan"
+  categoriaGrado: CategoriaGrado;
+  pesoDeclaradoKg: number;
+}
+
+export interface Campeonato {
+  id: string;
+  nombre: string;
+  fecha: string;
+  lugar: string; // Ej: "Coliseo Cerrado Julio Borelli Viterito"
+  estado: 'CONVOCATORIA' | 'INSCRIPCIONES_ABIERTAS' | 'CONGRESILLO' | 'EN_CURSO' | 'FINALIZADO';
+  fechaInicioInscripcion: string;
+  fechaFinInscripcion: string;
+  numeroTatamis: number; // Áreas de competencia simultáneas
+}
+
+export interface CategoriaCompetencia {
+  id: string;
+  campeonatoId: string;
+  modalidad: Modalidad;
+  genero: Genero;
+  rangoEdad: RangoEdad;
+  categoriaGrado: CategoriaGrado;
+  nombreDivisionPeso?: DivisionPesoNombre;
+  pesoMinKg?: number;
+  pesoMaxKg?: number;
+  descripcion: string;
+  activa?: boolean;
+  actualizadoEn?: string;
+}
+
+export type EstadoInscripcion = 'PENDIENTE' | 'OBSERVADA' | 'APROBADA' | 'RECHAZADA';
+
+export interface Inscripcion {
+  id: string;
+  competidorId: string;
+  campeonatoId: string;
+  clubId: string;
+  categoriaId: string;
+  pesoDeclarado: number;
+  estado: EstadoInscripcion;
+  observaciones?: string;
+  fechaRegistro: string;
+}
+
+export interface AcreditacionPesaje {
+  id: string;
+  inscripcionId: string;
+  pesoOficialKg: number;
+  pesajeAprobado: boolean;
+  carnetIdentidadVerificado: boolean;
+  certificadoGradoVerificado: boolean;
+  cartaDeslindeFirmada: boolean;
+  habilitado: boolean;
+  observaciones?: string;
+  fechaPesaje?: string;
+}
+
+export interface InspeccionEquipo {
+  id: string;
+  combateId: string;
+  inscripcionId: string;
+  cascoOk: boolean;
+  petoOk: boolean;
+  bucalOk: boolean;
+  guantesOk: boolean;
+  espinillerasOk: boolean;
+  empeinerasOk: boolean;
+  conforme: boolean;
+  observaciones?: string;
+}
+
+export type EstadoCombate = 'PROGRAMADO' | 'LLAMADO' | 'EN_CURSO' | 'FINALIZADO' | 'SUSPENDIDO';
+
+export interface Combate {
+  id: string;
+  llaveId: string;
+  campeonatoId: string;
+  categoriaId: string;
+  areaId: number; // Número de tatami (1, 2, 3...)
+  numeroCombate: number; // Número correlativo de pelea
+  ronda: number; // 1 = preliminares, 2 = cuartos, 3 = semifinales, 4 = final
+  posicionEnRonda: number;
+  
+  // Esquina Roja (Hong)
+  competidorRojoId?: string;
+  nombreRojo?: string;
+  clubRojoNombre?: string;
+  
+  // Esquina Azul (Chong)
+  competidorAzulId?: string;
+  nombreAzul?: string;
+  clubAzulNombre?: string;
+  
+  puntajeRojo: number;
+  puntajeAzul: number;
+  rondasRojo: number; // Mejor de 3 rondas (Round-Robin según WT)
+  rondasAzul: number;
+  
+  ganadorId?: string;
+  colorGanador?: 'ROJO' | 'AZUL';
+  tipoVictoria?: 'PUNTOS' | 'DIFERENCIA_PUNTOS' | 'RSC_REFEREE' | 'DESCALIFICACION' | 'INCOMPARECENCIA_BYE';
+  
+  estado: EstadoCombate;
+  horaEstimada: string; // Ej: "10:30"
+  horaInicioReal?: string;
+  horaFinReal?: string;
+  siguienteCombateId?: string;
+}
+
+export interface LlaveCategoria {
+  id: string;
+  categoriaId: string;
+  campeonatoId: string;
+  estado: 'GENERADA' | 'EN_CURSO' | 'FINALIZADA';
+  combates: Combate[];
+}
+
+export interface RankingClub {
+  clubId: string;
+  clubNombre: string;
+  municipioNombre: string;
+  medallasOro: number;
+  medallasPlata: number;
+  medallasBronce: number;
+  puntosTotales: number; // Oro: 15 pts, Plata: 7 pts, Bronce: 3 pts
+}

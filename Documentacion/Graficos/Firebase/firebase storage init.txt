@@ -1,0 +1,58 @@
+D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD\Codigo>firebase init storage
+
+     ######## #### ########  ######## ########     ###     ######  ########
+     ##        ##  ##     ## ##       ##     ##  ##   ##  ##       ##
+     ######    ##  ########  ######   ########  #########  ######  ######
+     ##        ##  ##    ##  ##       ##     ## ##     ##       ## ##
+     ##       #### ##     ## ######## ########  ##     ##  ######  ########
+
+You're about to initialize a Firebase project in this directory:
+
+  D:\UDABOL\01PG_CAPM_TKD\PG_CAMP_TKD\Codigo
+
+Before we get started, keep in mind:
+
+  * You are currently outside your home directory
+  * You are initializing within an existing Firebase project directory
+
+√ Are you ready to proceed? Yes
+
+=== Project Setup
+
+First, let's associate this project directory with a Firebase project.
+You can create multiple project aliases by running firebase use --add,
+
+i  Using project camp-tkd (CAMP-TKD) .
+
+=== Storage Setup
+
+Firebase Storage Security Rules allow you to define how and when to allow
+uploads and downloads. You can keep these rules in your project directory
+and publish them with firebase deploy.
+
+i  storage: ensuring required API firebasestorage.googleapis.com is enabled...
+Downloaded the existing Storage Security Rules from the Firebase console
+√ What file should be used for Storage Rules? storage.rules
++  Wrote storage.rules
+
+=== Agent Skills Setup
+If you are using an AI coding agent, Firebase Agent Skills make it an expert at Firebase.
+√ Would you like to install agent skills for Firebase? Yes
+i  Installing Agent skills in the background...
++  Agent skills installation started
+
++  Wrote configuration info to firebase.json
++  Wrote project information to .firebaserc
++  Wrote .gitignore
+
++  Firebase initialization complete!
+(node:91452) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+    at normalizeSpawnArguments (node:child_process:644:15)
+    at spawn (node:child_process:789:13)
+    at installAgentSkills (D:\Usuarios\morellana\AppData\Roaming\npm\node_modules\firebase-tools\lib\agentSkills.js:39:53)
+    at Object.actuate (D:\Usuarios\morellana\AppData\Roaming\npm\node_modules\firebase-tools\lib\init\features\agentSkills.js:25:47)
+    at init (D:\Usuarios\morellana\AppData\Roaming\npm\node_modules\firebase-tools\lib\init\index.js:111:25)
+    at async Command.initAction [as actionFn] (D:\Usuarios\morellana\AppData\Roaming\npm\node_modules\firebase-tools\lib\commands\init.js:239:5)
+    at async D:\Usuarios\morellana\AppData\Roaming\npm\node_modules\firebase-tools\lib\command.js:286:28
