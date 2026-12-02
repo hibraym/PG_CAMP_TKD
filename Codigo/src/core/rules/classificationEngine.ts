@@ -63,21 +63,77 @@ export function obtenerRangoEdad(edad: number): { rango: RangoEdad; texto: strin
 }
 
 /**
- * Determina la categoría de grado según los estatutos de la FBT
+ * Catálogo oficial de Grados de Cinturón agrupados por Categoría (ADTKDLP / FBT)
+ */
+export const GRADOS_CINTURON_POR_CATEGORIA: Record<CategoriaGrado, string[]> = {
+  FOMENTO: [
+    'Blanco',
+    'Blanco punta amarilla',
+    'Amarillo',
+  ],
+  INICIAL: [
+    'Amarillo punta verde',
+    'Verde',
+    'Verde punta azul',
+  ],
+  INTERMEDIO: [
+    'Azul',
+    'Azul punta Roja',
+    'Rojo',
+    'Rojo punta negra',
+  ],
+  AVANZADO: [
+    'Negro 1er Dan',
+    'Negro 2do Dan',
+    'Negro 3er Dan',
+    'Negro 4to Dan',
+    'Negro 5to Dan',
+    'Negro 6to Dan',
+    'Negro 7mo Dan',
+    'Negro 8vo Dan',
+    'Negro 9no Dan',
+  ],
+};
+
+export const ETIQUETA_CATEGORIA_GRADO: Record<CategoriaGrado, string> = {
+  FOMENTO: 'Categoría Fomento (Blanco, Blanco punta amarilla, Amarillo)',
+  INICIAL: 'Categoría Inicial (Amarillo punta verde, Verde, Verde punta azul)',
+  INTERMEDIO: 'Categoría Intermedio (Azul, Azul punta Roja, Rojo, Rojo punta negra)',
+  AVANZADO: 'Categoría Avanzado (Negro 1er Dan a Negro 9no Dan)',
+};
+
+/**
+ * Determina la categoría de grado según los estatutos de la FBT / ADTKDLP
  */
 export function mapearCategoriaGrado(gradoCinturon: string): CategoriaGrado {
   const g = gradoCinturon.toLowerCase().trim();
-  
-  if (g.includes('negro') || g.includes('dan') || g.includes('poom')) {
+
+  // 1. Coincidencia exacta con el catálogo oficial
+  for (const cat of ['FOMENTO', 'INICIAL', 'INTERMEDIO', 'AVANZADO'] as CategoriaGrado[]) {
+    if (GRADOS_CINTURON_POR_CATEGORIA[cat].some((grado) => grado.toLowerCase() === g)) {
+      return cat;
+    }
+  }
+
+  // 2. Reglas de respaldo sin ambigüedad para puntas compuestas
+  if (g.includes('rojo punta negr')) {
+    return 'INTERMEDIO';
+  }
+  if (g.includes('verde punta azul') || g.includes('amarillo punta verde') || g.includes('amarillo verde')) {
+    return 'INICIAL';
+  }
+  if (g.includes('blanco punta amarill')) {
+    return 'FOMENTO';
+  }
+  if (g.includes('dan') || g.includes('poom') || g.startsWith('negro')) {
     return 'AVANZADO';
   }
   if (g.includes('azul') || g.includes('rojo')) {
     return 'INTERMEDIO';
   }
-  if (g.includes('verde') || g.includes('amarillo punta verde') || g.includes('amarillo verde')) {
+  if (g.includes('verde')) {
     return 'INICIAL';
   }
-  // Blanco, punta amarillo, amarillo
   return 'FOMENTO';
 }
 

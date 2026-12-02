@@ -1,0 +1,12 @@
+¿Cómo recuperar las dependencias en otra computadora?
+Cuando clones tu repositorio en otro equipo, simplemente ejecutas:
+cd Codigo
+npm ci
+
+
+Para ejecutar en desarrollo:
+npm run dev
+
+
+Para generar la compilación de producción:
+npm run build

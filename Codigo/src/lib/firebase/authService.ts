@@ -452,6 +452,12 @@ export function verificarPermisoModulo(rol: RolUsuario, modulo: ModuloSistema): 
 export function obtenerPestanasPermitidas(rol: RolUsuario): PestanaNav[] {
   const todas: PestanaNav[] = [
     {
+      id: 'fases',
+      label: 'Fases del Campeonato',
+      modulo: 'reportes',
+      href: '/fases',
+    },
+    {
       id: 'reportes',
       label: 'Reportes',
       modulo: 'reportes',

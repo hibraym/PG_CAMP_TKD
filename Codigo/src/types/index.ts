@@ -78,6 +78,17 @@ export interface Competidor {
   pesoDeclaradoKg: number;
 }
 
+export type FaseCampeonato = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
+export type ModoInspeccion = 'GLOBAL' | 'POR_AREA';
+
+export interface ConfiguracionAsignaciones {
+  juezPorArea: Record<number, string>;        // areaId -> usuarioId del juez asignado
+  modoInspeccion: ModoInspeccion;             // GLOBAL (toda la sede) o POR_AREA (por tatami)
+  inspectorGlobalId?: string;                 // usuarioId si modoInspeccion === 'GLOBAL'
+  inspectorPorArea: Record<number, string>;   // areaId -> usuarioId si modoInspeccion === 'POR_AREA'
+}
+
 export interface Campeonato {
   id: string;
   nombre: string;
@@ -87,6 +98,8 @@ export interface Campeonato {
   fechaInicioInscripcion: string;
   fechaFinInscripcion: string;
   numeroTatamis: number; // Áreas de competencia simultáneas
+  faseActual?: FaseCampeonato;
+  asignaciones?: ConfiguracionAsignaciones;
 }
 
 export interface CategoriaCompetencia {

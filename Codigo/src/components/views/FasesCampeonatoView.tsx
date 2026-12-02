@@ -1,0 +1,992 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useChampionship } from '@/context/ChampionshipContext';
+import { FaseCampeonato, ConfiguracionAsignaciones, ModoInspeccion } from '@/types';
+import {
+  Flag,
+  Trophy,
+  UserPlus,
+  SlidersHorizontal,
+  GitBranch,
+  Scale,
+  MapPin,
+  Swords,
+  FileBarChart2,
+  CheckCircle2,
+  Clock,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  Unlock,
+  Globe,
+  Layers,
+  Save,
+  AlertCircle,
+  ExternalLink,
+  Search,
+  ShieldCheck,
+  Award,
+} from 'lucide-react';
+
+interface DefinicionFase {
+  numero: FaseCampeonato;
+  tituloCorto: string;
+  titulo: string;
+  subtitulo: string;
+  descripcion: string;
+  icono: React.ComponentType<{ className?: string }>;
+  colorBadge: string;
+  colorActivo: string;
+  actividades: string[];
+}
+
+const FASES_CAMPEONATO: DefinicionFase[] = [
+  {
+    numero: 1,
+    tituloCorto: 'Creación',
+    titulo: '1ra Fase: Creación del Campeonato',
+    subtitulo: 'Configuración institucional, sede, categorías y clubes',
+    descripcion:
+      'Apertura oficial del campeonato departamental: definición de sede, fechas de convocatoria, cantidad de tatamis, categorías reglamentarias WT y afiliación de clubes.',
+    icono: Trophy,
+    colorBadge: 'text-amber-300 bg-amber-500/15 border-amber-400/35',
+    colorActivo: 'from-amber-500 to-orange-600',
+    actividades: [
+      'Definir nombre oficial, fecha, sede y número de áreas (tatamis)',
+      'Configurar o migrar categorías reglamentarias en Cloud Firestore',
+      'Registrar municipios, clubes afiliados y cuentas de entrenadores',
+    ],
+  },
+  {
+    numero: 2,
+    tituloCorto: 'Inscripción',
+    titulo: '2da Fase: Inscripción de Atletas',
+    subtitulo: 'Registro por entrenadores con clasificación automática',
+    descripcion:
+      'Los entrenadores ingresan con su cuenta de Google y registran a los competidores de su club con asignación automática por edad, peso declarado, género y grado de cinturón.',
+    icono: UserPlus,
+    colorBadge: 'text-sky-300 bg-sky-500/15 border-sky-400/35',
+    colorActivo: 'from-sky-500 to-blue-600',
+    actividades: [
+      'Habilitar el registro de atletas a todos los clubes afiliados',
+      'Clasificación automática en Fomento, Inicial, Intermedio y Avanzado',
+      'Verificación de correo, C.I. y peso declarado de cada deportista',
+    ],
+  },
+  {
+    numero: 3,
+    tituloCorto: 'Congresillo',
+    titulo: '3ra Fase: Congresillo Técnico',
+    subtitulo: 'Ajuste de inscripciones y corrección de pesos',
+    descripcion:
+      'Reunión técnica previa con entrenadores y delegados para revisar nóminas, corregir pesos declarados, reubicar categorías y subsanar observaciones antes del cierre definitivo.',
+    icono: SlidersHorizontal,
+    colorBadge: 'text-indigo-300 bg-indigo-500/15 border-indigo-400/35',
+    colorActivo: 'from-indigo-500 to-violet-600',
+    actividades: [
+      'Revisar listados de inscritos por club y división reglamentaria',
+      'Corregir pesos declarados y recalcular automáticamente la categoría',
+      'Validar observaciones pendientes previo al cierre de inscripciones',
+    ],
+  },
+  {
+    numero: 4,
+    tituloCorto: 'Cierre y Sorteo',
+    titulo: '4ta Fase: Cierre de Inscripciones y Sorteo de Llaves',
+    subtitulo: 'Bloqueo de registros y generación oficial de llaves WT',
+    descripcion:
+      'Se cierran oficialmente las inscripciones para todos los clubes y se ejecuta el algoritmo de sorteo de llaves de eliminación directa con distribución de byes y protección de compañeros de club.',
+    icono: GitBranch,
+    colorBadge: 'text-orange-300 bg-orange-500/15 border-orange-400/35',
+    colorActivo: 'from-orange-500 to-rose-600',
+    actividades: [
+      'Cierre oficial de inscripciones (solo lectura para entrenadores)',
+      'Generación de llaves oficiales por categoría (eliminación directa WT)',
+      'Verificación de separación de clubes en primera ronda y byes',
+    ],
+  },
+  {
+    numero: 5,
+    tituloCorto: 'Pesaje y Docs',
+    titulo: '5ta Fase: Pesaje y Recepción de Documentos',
+    subtitulo: 'Báscula oficial y acreditación documental',
+    descripcion:
+      'Control oficial de peso en báscula según la división reglamentaria y recepción de documentos obligatorios (C.I., certificado de grado y carta de deslinde firmada).',
+    icono: Scale,
+    colorBadge: 'text-teal-300 bg-teal-500/15 border-teal-400/35',
+    colorActivo: 'from-teal-500 to-emerald-600',
+    actividades: [
+      'Registro oficial de peso en báscula por el Asistente de Inspección',
+      'Verificación de Carnet de Identidad, certificado de grado y carta de deslinde',
+      'Habilitación oficial de competidores aptos para ingresar a combate',
+    ],
+  },
+  {
+    numero: 6,
+    tituloCorto: 'Áreas y Personal',
+    titulo: '6ta Fase: Asignación de Áreas, Horarios y Asistentes',
+    subtitulo: 'Tatamis, cronograma, jueces por área e inspección global o por área',
+    descripcion:
+      'Organización operativa previa al inicio: asignación de áreas de competencia y horarios estimados, designación de asistentes técnicos (jueces) por tatami y configuración de inspección de equipos (global o por área).',
+    icono: MapPin,
+    colorBadge: 'text-cyan-300 bg-cyan-500/15 border-cyan-400/35',
+    colorActivo: 'from-cyan-500 to-blue-600',
+    actividades: [
+      'Asignar categorías y horarios a cada área de competencia (tatami)',
+      'Designar Asistentes Técnicos (Jueces de Mesa) por cada área',
+      'Configurar control de inspección en modo Global o Por Área',
+    ],
+  },
+  {
+    numero: 7,
+    tituloCorto: 'Desarrollo',
+    titulo: '7ma Fase: Desarrollo del Campeonato',
+    subtitulo: 'Combates en vivo, marcadores y control de protección',
+    descripcion:
+      'Jornada oficial en curso: inspección previa de equipos de protección obligatorios, pantalla de llamados por tatami, marcador digital en mesa de juez y avance automático en llaves.',
+    icono: Swords,
+    colorBadge: 'text-rose-300 bg-rose-500/15 border-rose-400/35',
+    colorActivo: 'from-rose-500 to-red-600',
+    actividades: [
+      'Verificación de equipos de protección (casco, peto, bucal, guantes, espinilleras, empeineras)',
+      'Control de puntajes y declaración de ganadores en Mesa de Juez',
+      'Seguimiento en tiempo real de tatamis y llamados en Reportes → Horarios',
+    ],
+  },
+  {
+    numero: 8,
+    tituloCorto: 'Resultados',
+    titulo: '8va Fase: Informe de Resultados',
+    subtitulo: 'Medallero final, ranking de clubes y reportes oficiales',
+    descripcion:
+      'Cierre del campeonato con emisión de reportes finales: medallero de oro, plata y bronce, ranking general por clubes (15 / 7 / 3 pts) y llaves oficiales completas listas para impresión.',
+    icono: FileBarChart2,
+    colorBadge: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/35',
+    colorActivo: 'from-emerald-500 to-teal-600',
+    actividades: [
+      'Consolidación del medallero y ranking final por club y municipio',
+      'Verificación de llaves finalizadas y ganadores por categoría',
+      'Impresión de reportes oficiales de Ranking, Horarios y Llaves',
+    ],
+  },
+];
+
+export const FasesCampeonatoView: React.FC = () => {
+  const router = useRouter();
+  const {
+    campeonato,
+    usuarioActual,
+    clubes,
+    categorias,
+    competidores,
+    inscripciones,
+    pesajes,
+    inspecciones,
+    combates,
+    usuarios,
+    rankingClubes,
+    cambiarFaseCampeonato,
+    actualizarAsignacionesAreas,
+    corregirPesoInscripcion,
+    setVistaActiva,
+  } = useChampionship();
+
+  const esAdmin = usuarioActual.rol === 'PRESIDENTE';
+  const faseActual: FaseCampeonato = campeonato.faseActual ?? 1;
+
+  // Fase seleccionada para visualizar detalles (sincroniza inicialmente con la fase activa)
+  const [faseVista, setFaseVista] = useState<FaseCampeonato>(faseActual);
+  const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
+  // Estado para Fase 3: Congresillo (corrección rápida de pesos)
+  const [busquedaCongresillo, setBusquedaCongresillo] = useState('');
+  const [pesosEditables, setPesosEditables] = useState<Record<string, string>>({});
+
+  // Estado para Fase 6: Asignación de Áreas, Jueces e Inspección (Global / Por Área)
+  const [juezPorArea, setJuezPorArea] = useState<Record<number, string>>(
+    campeonato.asignaciones?.juezPorArea || {}
+  );
+  const [modoInspeccion, setModoInspeccion] = useState<ModoInspeccion>(
+    campeonato.asignaciones?.modoInspeccion || 'GLOBAL'
+  );
+  const [inspectorGlobalId, setInspectorGlobalId] = useState<string>(
+    campeonato.asignaciones?.inspectorGlobalId || ''
+  );
+  const [inspectorPorArea, setInspectorPorArea] = useState<Record<number, string>>(
+    campeonato.asignaciones?.inspectorPorArea || {}
+  );
+
+  useEffect(() => {
+    setJuezPorArea(campeonato.asignaciones?.juezPorArea || {});
+    setModoInspeccion(campeonato.asignaciones?.modoInspeccion || 'GLOBAL');
+    setInspectorGlobalId(campeonato.asignaciones?.inspectorGlobalId || '');
+    setInspectorPorArea(campeonato.asignaciones?.inspectorPorArea || {});
+  }, [campeonato.id, campeonato.asignaciones]);
+
+  const infoFaseActual = FASES_CAMPEONATO.find((f) => f.numero === faseActual) || FASES_CAMPEONATO[0];
+  const infoFaseVista = FASES_CAMPEONATO.find((f) => f.numero === faseVista) || FASES_CAMPEONATO[0];
+  const IconoVista = infoFaseVista.icono;
+
+  const progresoPorcentaje = Math.round((faseActual / 8) * 100);
+  const tatamis = Array.from({ length: campeonato.numeroTatamis || 3 }, (_, idx) => idx + 1);
+
+  // Personal técnico elegible para Fase 6
+  const juecesDisponibles = usuarios.filter(
+    (u) => u.rol === 'ASISTENTE_TECNICO_JUEZ' || u.rol === 'PRESIDENTE'
+  );
+  const inspectoresDisponibles = usuarios.filter(
+    (u) => u.rol === 'ASISTENTE_TECNICO_INSPECCION' || u.rol === 'PRESIDENTE'
+  );
+
+  // Métricas en vivo del campeonato
+  const categoriasConLlaves = Array.from(new Set(combates.map((c) => c.categoriaId))).length;
+  const pesadosAprobados = inscripciones.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
+  const inspeccionesOk = Object.values(inspecciones).filter((ins) => ins.conforme).length;
+  const combatesEnCurso = combates.filter((c) => c.estado === 'EN_CURSO').length;
+  const combatesFinalizados = combates.filter((c) => c.estado === 'FINALIZADO').length;
+
+  const handleCambiarFase = (nuevaFase: FaseCampeonato) => {
+    setMensaje(null);
+    const res = cambiarFaseCampeonato(nuevaFase);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    if (res.exito) {
+      setFaseVista(nuevaFase);
+    }
+  };
+
+  const handleGuardarAsignaciones = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMensaje(null);
+    const config: ConfiguracionAsignaciones = {
+      juezPorArea,
+      modoInspeccion,
+      inspectorGlobalId,
+      inspectorPorArea,
+    };
+    const res = actualizarAsignacionesAreas(config);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+  };
+
+  const handleCorregirPeso = (inscripcionId: string, pesoActual: number) => {
+    setMensaje(null);
+    const valorStr = pesosEditables[inscripcionId];
+    const nuevoPeso = valorStr !== undefined ? parseFloat(valorStr) : pesoActual;
+    const res = corregirPesoInscripcion(inscripcionId, nuevoPeso);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+  };
+
+  const irAMesaJuez = () => {
+    setVistaActiva('judge');
+    router.push('/');
+  };
+
+  return (
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+      {/* Cabecera Principal con Barra de Progreso */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950/50 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-sky-300 text-xs font-bold">
+                <Flag className="w-3.5 h-3.5" />
+                <span>Fase Oficial Actual: {faseActual} de 8</span>
+              </span>
+              <span
+                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                  faseActual >= 4
+                    ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                }`}
+              >
+                {faseActual >= 4 ? (
+                  <>
+                    <Lock className="w-3 h-3" />
+                    <span>Inscripciones Cerradas</span>
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="w-3 h-3" />
+                    <span>Inscripciones Abiertas</span>
+                  </>
+                )}
+              </span>
+            </div>
+
+            <h2 className="text-2xl sm:text-3xl font-black text-white">
+              Fases de Desarrollo del Campeonato
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+              {campeonato.nombre} • Etapa activa:{' '}
+              <strong className="text-amber-300">{infoFaseActual.titulo}</strong>
+            </p>
+          </div>
+
+          {/* Controles de Avance de Fase (Exclusivo Administrador) */}
+          {esAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={faseActual <= 1}
+                onClick={() => handleCambiarFase((faseActual - 1) as FaseCampeonato)}
+                className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Fase Anterior</span>
+              </button>
+              <button
+                type="button"
+                disabled={faseActual >= 8}
+                onClick={() => handleCambiarFase((faseActual + 1) as FaseCampeonato)}
+                className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold transition shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span>Avanzar a Fase {Math.min(8, faseActual + 1)}</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Barra de Progreso Global */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-400 font-semibold">Progreso General del Evento</span>
+            <span className="font-mono font-black text-sky-300">{progresoPorcentaje}%</span>
+          </div>
+          <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-400 transition-all duration-500 rounded-full"
+              style={{ width: `${progresoPorcentaje}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Mensajes de confirmación / alerta */}
+      {mensaje && (
+        <div
+          className={`p-4 rounded-xl text-xs flex items-start space-x-2.5 border ${
+            mensaje.tipo === 'ok'
+              ? 'bg-emerald-950/80 border-emerald-700/60 text-emerald-200'
+              : 'bg-red-950/80 border-red-700/60 text-red-200'
+          }`}
+        >
+          {mensaje.tipo === 'ok' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+          )}
+          <span className="font-medium leading-relaxed">{mensaje.texto}</span>
+        </div>
+      )}
+
+      {/* Selector Visual de las 8 Fases (Responsivo: Grid 2 cols en móvil, 4 en tablet, 8 en escritorio) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+        {FASES_CAMPEONATO.map((fase) => {
+          const Icon = fase.icono;
+          const completada = fase.numero < faseActual;
+          const esActual = fase.numero === faseActual;
+          const seleccionada = fase.numero === faseVista;
+
+          return (
+            <button
+              key={fase.numero}
+              type="button"
+              onClick={() => {
+                setFaseVista(fase.numero);
+                setMensaje(null);
+              }}
+              className={`relative p-3 rounded-2xl border text-left transition flex flex-col justify-between min-h-[108px] active:scale-[0.98] ${
+                seleccionada
+                  ? 'bg-slate-800/95 border-sky-400 ring-1 ring-sky-400/50 shadow-lg'
+                  : esActual
+                  ? 'bg-slate-900 border-amber-500/60'
+                  : completada
+                  ? 'bg-emerald-950/20 border-emerald-800/50 hover:border-emerald-600/60'
+                  : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between w-full">
+                <span
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black ${
+                    esActual
+                      ? `bg-gradient-to-br ${fase.colorActivo} text-white shadow`
+                      : completada
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      : 'bg-slate-800 text-slate-400 border border-slate-700'
+                  }`}
+                >
+                  {completada ? <CheckCircle2 className="w-4 h-4" /> : fase.numero}
+                </span>
+
+                <Icon
+                  className={`w-4 h-4 ${
+                    esActual
+                      ? 'text-amber-300'
+                      : completada
+                      ? 'text-emerald-400'
+                      : 'text-slate-500'
+                  }`}
+                />
+              </div>
+
+              <div className="mt-2">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                  Fase {fase.numero}
+                </span>
+                <strong className="text-xs font-extrabold text-white block leading-tight mt-0.5">
+                  {fase.tituloCorto}
+                </strong>
+              </div>
+
+              {esActual && (
+                <span className="mt-1.5 inline-flex items-center space-x-1 text-[9px] font-black uppercase text-amber-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                  <span>En curso</span>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Panel de Detalle y Operación de la Fase Seleccionada */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-6">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-slate-800 pb-5">
+          <div className="flex items-start space-x-3.5">
+            <div
+              className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${infoFaseVista.colorActivo} flex items-center justify-center text-white shadow-lg flex-shrink-0`}
+            >
+              <IconoVista className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`text-[10px] uppercase font-black px-2.5 py-0.5 rounded-full border ${infoFaseVista.colorBadge}`}
+                >
+                  {faseVista < faseActual
+                    ? 'Fase Completada'
+                    : faseVista === faseActual
+                    ? 'Fase Activa Actual'
+                    : 'Fase Pendiente'}
+                </span>
+                <span className="text-xs text-slate-400 font-medium">
+                  {infoFaseVista.subtitulo}
+                </span>
+              </div>
+              <h3 className="text-xl sm:text-2xl font-black text-white mt-1">
+                {infoFaseVista.titulo}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
+                {infoFaseVista.descripcion}
+              </p>
+            </div>
+          </div>
+
+          {esAdmin && faseVista !== faseActual && (
+            <button
+              type="button"
+              onClick={() => handleCambiarFase(faseVista)}
+              className={`px-4 py-2.5 rounded-xl bg-gradient-to-r ${infoFaseVista.colorActivo} text-white text-xs font-bold shadow-md hover:opacity-95 transition flex items-center space-x-2 flex-shrink-0`}
+            >
+              <Flag className="w-4 h-4" />
+              <span>Establecer como Fase Activa</span>
+            </button>
+          )}
+        </div>
+
+        {/* Checklist de Actividades de la Fase + Accesos Rápidos */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 space-y-3">
+            <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
+              Objetivos y Tareas de la Fase {faseVista}
+            </h4>
+            <div className="space-y-2">
+              {infoFaseVista.actividades.map((act, idx) => (
+                <div
+                  key={idx}
+                  className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 flex items-start space-x-2.5"
+                >
+                  <CheckCircle2
+                    className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
+                      faseVista <= faseActual ? 'text-emerald-400' : 'text-slate-600'
+                    }`}
+                  />
+                  <span>{act}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Resumen de Estado en Vivo y Botones de Módulo */}
+          <div className="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-4">
+            <h4 className="text-xs font-black uppercase tracking-wider text-amber-400">
+              Indicadores y Acceso Directo
+            </h4>
+
+            {faseVista === 1 && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-amber-400 block">{campeonato.numeroTatamis}</span>
+                    <span className="text-[10px] text-slate-400">Tatamis</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-emerald-400 block">{categorias.length}</span>
+                    <span className="text-[10px] text-slate-400">Categorías</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-sky-400 block">{clubes.length}</span>
+                    <span className="text-[10px] text-slate-400">Clubes</span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Link href="/gestion/campeonato" className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold flex items-center justify-between">
+                    <span>Configurar Campeonato</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link href="/gestion/categorias" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
+                    <span>Administrar Categorías (Firestore)</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {faseVista === 2 && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-sky-400 block">{competidores.length}</span>
+                    <span className="text-[10px] text-slate-400">Atletas Inscritos</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-indigo-400 block">{clubes.length}</span>
+                    <span className="text-[10px] text-slate-400">Clubes Participantes</span>
+                  </div>
+                </div>
+                <Link href="/gestion/inscripciones" className="w-full py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center justify-between">
+                  <span>Ir a Inscripción de Atletas</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {faseVista === 3 && (
+              <div className="space-y-3 text-xs">
+                <p className="text-slate-300 leading-relaxed">
+                  Total de inscripciones listas para revisión en Congresillo:{' '}
+                  <strong className="text-white">{inscripciones.length}</strong>. Usa el panel inferior para corregir pesos y recalcular categorías al instante.
+                </p>
+                <Link href="/gestion/inscripciones" className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center justify-between">
+                  <span>Abrir Módulo de Inscripciones</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {faseVista === 4 && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-orange-400 block">{categoriasConLlaves}</span>
+                    <span className="text-[10px] text-slate-400">Llaves Sorteadas</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-amber-400 block">{combates.length}</span>
+                    <span className="text-[10px] text-slate-400">Combates Generados</span>
+                  </div>
+                </div>
+                <Link href="/gestion/llaves" className="w-full py-2.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold flex items-center justify-between">
+                  <span>Ir a Generación y Sorteo de Llaves</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {faseVista === 5 && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-emerald-400 block">{pesadosAprobados}</span>
+                    <span className="text-[10px] text-slate-400">Pesajes Aprobados</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-amber-400 block">
+                      {Math.max(0, inscripciones.length - pesadosAprobados)}
+                    </span>
+                    <span className="text-[10px] text-slate-400">Pendientes</span>
+                  </div>
+                </div>
+                <Link href="/control/pesaje" className="w-full py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold flex items-center justify-between">
+                  <span>Abrir Mesa de Pesaje y Documentos</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {faseVista === 6 && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-cyan-400 block">{tatamis.length}</span>
+                    <span className="text-[10px] text-slate-400">Áreas / Tatamis</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-sm font-black text-emerald-400 block mt-1">
+                      {modoInspeccion === 'GLOBAL' ? 'GLOBAL' : 'POR ÁREA'}
+                    </span>
+                    <span className="text-[10px] text-slate-400">Inspección</span>
+                  </div>
+                </div>
+                <Link href="/reportes/horarios" className="w-full py-2 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold flex items-center justify-between">
+                  <span>Ver Cronograma y Áreas</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {faseVista === 7 && (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-rose-400 block">{combatesEnCurso}</span>
+                    <span className="text-[10px] text-slate-400">En Curso</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-emerald-400 block">{combatesFinalizados}</span>
+                    <span className="text-[10px] text-slate-400">Finalizados</span>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+                    <span className="text-lg font-black text-teal-400 block">{inspeccionesOk}</span>
+                    <span className="text-[10px] text-slate-400">Equipos OK</span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={irAMesaJuez}
+                    className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center justify-between"
+                  >
+                    <span>Ir a Mesa de Juez (Marcador)</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                  <Link href="/control/equipos" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
+                    <span>Control de Equipos de Protección</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {faseVista === 8 && (
+              <div className="space-y-3 text-xs">
+                <div className="bg-slate-900 border border-slate-800 rounded-lg p-3 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase block">Club Líder</span>
+                    <strong className="text-white text-sm">
+                      {rankingClubes[0]?.clubNombre || 'Sin resultados'}
+                    </strong>
+                  </div>
+                  <div className="text-right">
+                    <Award className="w-5 h-5 text-amber-400 ml-auto" />
+                    <span className="text-amber-300 font-mono font-black">
+                      {rankingClubes[0]?.puntosTotales ?? 0} pts
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Link href="/reportes/ranking" className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-between">
+                    <span>Ver Informe de Ranking y Medallero</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link href="/reportes/llaves" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
+                    <span>Ver Reporte Final de Llaves</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* PANEL INTERACTIVO ESPECIAL FASE 3: CONGRESILLO TÉCNICO (Corrección rápida de pesos) */}
+        {faseVista === 3 && (
+          <div className="pt-5 border-t border-slate-800 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-black text-white flex items-center space-x-2">
+                  <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
+                  <span>Mesa de Congresillo: Corrección Rápida de Pesos e Inscripciones</span>
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Ajusta el peso declarado de cualquier competidor y el motor WT recalculará su categoría automáticamente.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={busquedaCongresillo}
+                  onChange={(e) => setBusquedaCongresillo(e.target.value)}
+                  placeholder="Buscar atleta o club..."
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-900 text-slate-400 uppercase font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">Atleta</th>
+                    <th className="py-2.5 px-3">Club</th>
+                    <th className="py-2.5 px-3">Categoría Actual</th>
+                    <th className="py-2.5 px-3">Peso Declarado (kg)</th>
+                    <th className="py-2.5 px-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 text-slate-300">
+                  {inscripciones
+                    .filter((insc) => {
+                      const at = competidores.find((c) => c.id === insc.competidorId);
+                      const cl = clubes.find((c) => c.id === insc.clubId);
+                      if (!at) return false;
+                      const q = busquedaCongresillo.toLowerCase();
+                      return (
+                        at.nombre.toLowerCase().includes(q) ||
+                        at.apellidos.toLowerCase().includes(q) ||
+                        (cl?.nombre.toLowerCase().includes(q) ?? false)
+                      );
+                    })
+                    .slice(0, 12)
+                    .map((insc) => {
+                      const at = competidores.find((c) => c.id === insc.competidorId);
+                      const cl = clubes.find((c) => c.id === insc.clubId);
+                      if (!at) return null;
+                      return (
+                        <tr key={insc.id} className="hover:bg-slate-900/50">
+                          <td className="py-2.5 px-3 font-bold text-white">
+                            {at.nombre} {at.apellidos}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-400">{cl?.nombre}</td>
+                          <td className="py-2.5 px-3 font-mono text-amber-300">
+                            {insc.categoriaId.replace(/_/g, ' ')}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="number"
+                              step="0.1"
+                              disabled={!esAdmin}
+                              value={
+                                pesosEditables[insc.id] !== undefined
+                                  ? pesosEditables[insc.id]
+                                  : String(at.pesoDeclaradoKg)
+                              }
+                              onChange={(e) =>
+                                setPesosEditables((prev) => ({
+                                  ...prev,
+                                  [insc.id]: e.target.value,
+                                }))
+                              }
+                              className="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-mono text-xs disabled:opacity-60"
+                            />
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              disabled={!esAdmin}
+                              onClick={() => handleCorregirPeso(insc.id, at.pesoDeclaradoKg)}
+                              className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition disabled:opacity-40"
+                            >
+                              Ajustar Peso
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* PANEL INTERACTIVO ESPECIAL FASE 6: ASIGNACIÓN DE ÁREAS, JUECES E INSPECCIÓN (GLOBAL O POR ÁREA) */}
+        {faseVista === 6 && (
+          <form onSubmit={handleGuardarAsignaciones} className="pt-5 border-t border-slate-800 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-black text-white flex items-center space-x-2">
+                  <MapPin className="w-4 h-4 text-cyan-400" />
+                  <span>Asignación de Áreas, Asistentes Técnicos (Jueces) e Inspección</span>
+                </h4>
+                <p className="text-xs text-slate-400">
+                  Designa el juez responsable de cada tatami y define si la inspección de equipos opera de forma Global o Por Área.
+                </p>
+              </div>
+              {esAdmin && (
+                <button
+                  type="submit"
+                  className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow transition"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Guardar Asignaciones</span>
+                </button>
+              )}
+            </div>
+
+            {/* Selector de Modalidad de Inspección: Global vs Por Área */}
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+              <span className="text-xs font-bold text-slate-200 block">
+                Modalidad de Inspección de Equipos de Protección:
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <button
+                  type="button"
+                  disabled={!esAdmin}
+                  onClick={() => setModoInspeccion('GLOBAL')}
+                  className={`p-3.5 rounded-xl border text-left transition flex items-start space-x-3 ${
+                    modoInspeccion === 'GLOBAL'
+                      ? 'bg-teal-950/60 border-teal-500 text-white ring-1 ring-teal-500/40'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Globe className="w-5 h-5 text-teal-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-bold">Inspección Global (Mesa Única)</strong>
+                    <span className="text-[11px] text-slate-400">
+                      Un equipo/asistente de inspección atiende a los competidores de todas las áreas.
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!esAdmin}
+                  onClick={() => setModoInspeccion('POR_AREA')}
+                  className={`p-3.5 rounded-xl border text-left transition flex items-start space-x-3 ${
+                    modoInspeccion === 'POR_AREA'
+                      ? 'bg-cyan-950/60 border-cyan-500 text-white ring-1 ring-cyan-500/40'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Layers className="w-5 h-5 text-cyan-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-bold">Inspección Por Área (Por Tatami)</strong>
+                    <span className="text-[11px] text-slate-400">
+                      Se asigna un asistente de inspección dedicado a cada tatami en paralelo.
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              {modoInspeccion === 'GLOBAL' && (
+                <div className="pt-2">
+                  <label className="block text-xs font-semibold text-teal-300 mb-1.5 flex items-center space-x-1.5">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Asistente de Inspección Global Asignado:</span>
+                  </label>
+                  <select
+                    disabled={!esAdmin}
+                    value={inspectorGlobalId}
+                    onChange={(e) => setInspectorGlobalId(e.target.value)}
+                    className="w-full sm:w-96 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-500 disabled:opacity-60"
+                  >
+                    <option value="">-- Seleccionar Asistente de Inspección --</option>
+                    {inspectoresDisponibles.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.nombreVisible} ({u.correo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Tarjetas por Área / Tatami */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {tatamis.map((areaNum) => {
+                const combatesEnArea = combates.filter((c) => c.areaId === areaNum);
+                const primerCombate = combatesEnArea[0];
+                return (
+                  <div
+                    key={areaNum}
+                    className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                      <strong className="text-sm font-black text-white">
+                        Área {areaNum} (Tatami {areaNum})
+                      </strong>
+                      <span className="text-[10px] font-mono bg-slate-800 text-cyan-300 px-2 py-0.5 rounded">
+                        {combatesEnArea.length} combates
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-slate-400 flex items-center space-x-1.5">
+                      <Clock className="w-3.5 h-3.5 text-amber-400" />
+                      <span>
+                        Inicio programado:{' '}
+                        <strong className="text-slate-200">
+                          {primerCombate?.horaEstimada || 'Por programar'}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        Asistente Técnico (Juez de Mesa):
+                      </label>
+                      <select
+                        disabled={!esAdmin}
+                        value={juezPorArea[areaNum] || ''}
+                        onChange={(e) =>
+                          setJuezPorArea((prev) => ({ ...prev, [areaNum]: e.target.value }))
+                        }
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 disabled:opacity-60"
+                      >
+                        <option value="">-- Sin juez asignado --</option>
+                        {juecesDisponibles.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.nombreVisible}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {modoInspeccion === 'POR_AREA' && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-teal-300 mb-1">
+                          Asistente de Inspección (Área {areaNum}):
+                        </label>
+                        <select
+                          disabled={!esAdmin}
+                          value={inspectorPorArea[areaNum] || ''}
+                          onChange={(e) =>
+                            setInspectorPorArea((prev) => ({
+                              ...prev,
+                              [areaNum]: e.target.value,
+                            }))
+                          }
+                          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-teal-500 disabled:opacity-60"
+                        >
+                          <option value="">-- Sin inspector asignado --</option>
+                          {inspectoresDisponibles.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.nombreVisible}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

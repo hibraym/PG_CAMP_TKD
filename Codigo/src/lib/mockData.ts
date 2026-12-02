@@ -66,6 +66,21 @@ export const CAMPEONATO_ACTUAL: Campeonato = {
   fechaInicioInscripcion: '2026-07-01',
   fechaFinInscripcion: '2026-08-10',
   numeroTatamis: 3,
+  faseActual: 7,
+  asignaciones: {
+    juezPorArea: {
+      1: 'USR_JUEZ',
+      2: 'USR_JUEZ',
+      3: '',
+    },
+    modoInspeccion: 'GLOBAL',
+    inspectorGlobalId: 'USR_INSPECCION',
+    inspectorPorArea: {
+      1: 'USR_INSPECCION',
+      2: '',
+      3: '',
+    },
+  },
 };
 
 export const CATEGORIAS_INICIALES: CategoriaCompetencia[] = [
@@ -166,7 +181,7 @@ export const ATLETAS_INICIALES: Competidor[] = [
     email: 'gabriel.mendoza@tkdlapaz.bo',
     fechaNacimiento: '2012-11-05', 
     genero: 'MASCULINO', 
-    gradoCinturon: 'Azul punta roja', 
+    gradoCinturon: 'Azul punta Roja', 
     categoriaGrado: 'INTERMEDIO', 
     pesoDeclaradoKg: 50.0 
   },

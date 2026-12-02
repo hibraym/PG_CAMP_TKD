@@ -31,6 +31,7 @@ import {
   ClipboardCheck,
   ShieldCheck,
   Sparkles,
+  Flag,
 } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
@@ -112,6 +113,8 @@ export const Navbar: React.FC = () => {
 
   const getIcono = (id: string) => {
     switch (id) {
+      case 'fases':
+        return Flag;
       case 'reportes':
         return FileBarChart2;
       case 'ranking':
@@ -183,6 +186,13 @@ export const Navbar: React.FC = () => {
   // Paleta agradable y armoniosa por módulo
   const getEstilosModulo = (id: string) => {
     switch (id) {
+      case 'fases':
+        return {
+          activoDesktop: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/25',
+          badgeMovil: 'bg-amber-500/15 text-amber-300 border-amber-400/30',
+          iconoColor: 'text-amber-400',
+          pillActiva: 'bg-amber-500/20 text-amber-200 border-amber-400/50',
+        };
       case 'reportes':
         return {
           activoDesktop: 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-md shadow-sky-500/25',
@@ -252,6 +262,7 @@ export const Navbar: React.FC = () => {
   };
 
   const getTituloSeccionActual = () => {
+    if (pathname === '/fases') return `Fase ${campeonato.faseActual ?? 1}/8`;
     if (pathname === '/reportes/ranking') return 'Ranking';
     if (pathname === '/reportes/horarios') return 'Horarios';
     if (pathname === '/reportes/llaves') return 'Llaves';
@@ -499,6 +510,40 @@ export const Navbar: React.FC = () => {
                       </div>
                     )}
                   </div>
+                );
+              }
+
+              // Página directa con ruta propia (ej. /fases)
+              if (tab.href) {
+                const activo = pathname === tab.href;
+                return (
+                  <Link
+                    key={tab.id}
+                    href={tab.href}
+                    onClick={() => {
+                      setMenuDesktopAbiertoId(null);
+                      setVistaActiva(tab.id);
+                    }}
+                    className={`flex items-center space-x-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap ${
+                      activo
+                        ? estilos.activoDesktop
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${activo ? 'text-white' : estilos.iconoColor}`} />
+                    <span>{tab.label}</span>
+                    {tab.id === 'fases' && (
+                      <span
+                        className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${
+                          activo
+                            ? 'bg-white/20 text-white'
+                            : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
+                        }`}
+                      >
+                        {campeonato.faseActual ?? 1}/8
+                      </span>
+                    )}
+                  </Link>
                 );
               }
 
@@ -771,7 +816,49 @@ export const Navbar: React.FC = () => {
                 );
               }
 
-              // Módulo directo (ej. Mesa de Juez)
+              // Módulo directo (ej. Fases del Campeonato o Mesa de Juez)
+              if (tab.href) {
+                const activo = pathname === tab.href;
+                return (
+                  <Link
+                    key={tab.id}
+                    href={tab.href}
+                    onClick={() => {
+                      setVistaActiva(tab.id);
+                      setDrawerAbierto(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border text-left transition ${
+                      activo
+                        ? estilos.activoDesktop + ' border-transparent'
+                        : 'bg-slate-950/50 border-slate-800/80 text-slate-200 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-3">
+                      <div
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center ${
+                          activo ? 'bg-white/15 border-white/25 text-white' : estilos.badgeMovil
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <span className="text-sm font-bold block">{tab.label}</span>
+                        {tab.id === 'fases' && (
+                          <span
+                            className={`text-[11px] ${
+                              activo ? 'text-white/85' : 'text-amber-300'
+                            }`}
+                          >
+                            Fase activa: {campeonato.faseActual ?? 1} de 8
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 opacity-70" />
+                  </Link>
+                );
+              }
+
               const activo = pathname === '/' && vistaActiva === tab.id;
               return (
                 <button

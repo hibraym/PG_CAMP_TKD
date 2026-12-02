@@ -3,7 +3,10 @@
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { UserPlus, Users, CheckCircle, AlertCircle, Sparkles } from 'lucide-react';
-import { clasificarCompetidor } from '@/core/rules/classificationEngine';
+import {
+  clasificarCompetidor,
+  GRADOS_CINTURON_POR_CATEGORIA,
+} from '@/core/rules/classificationEngine';
 
 export const CoachView: React.FC = () => {
   const { 
@@ -214,13 +217,34 @@ export const CoachView: React.FC = () => {
                 onChange={e => setGradoCinturon(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-white focus:outline-none focus:border-blue-500"
               >
-                <option value="Blanco">Blanco (Fomento)</option>
-                <option value="Amarillo">Amarillo (Fomento)</option>
-                <option value="Verde">Verde (Inicial)</option>
-                <option value="Azul">Azul (Intermedio)</option>
-                <option value="Rojo">Rojo (Intermedio)</option>
-                <option value="Negro 1er Dan">Negro 1er Dan (Avanzado)</option>
-                <option value="Negro 2do Dan">Negro 2do Dan (Avanzado)</option>
+                <optgroup label="Categoría Fomento">
+                  {GRADOS_CINTURON_POR_CATEGORIA.FOMENTO.map((grado) => (
+                    <option key={grado} value={grado}>
+                      {grado} (Fomento)
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Categoría Inicial">
+                  {GRADOS_CINTURON_POR_CATEGORIA.INICIAL.map((grado) => (
+                    <option key={grado} value={grado}>
+                      {grado} (Inicial)
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Categoría Intermedio">
+                  {GRADOS_CINTURON_POR_CATEGORIA.INTERMEDIO.map((grado) => (
+                    <option key={grado} value={grado}>
+                      {grado} (Intermedio)
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Categoría Avanzado">
+                  {GRADOS_CINTURON_POR_CATEGORIA.AVANZADO.map((grado) => (
+                    <option key={grado} value={grado}>
+                      {grado} (Avanzado)
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
