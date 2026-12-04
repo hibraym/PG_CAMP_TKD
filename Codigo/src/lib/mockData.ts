@@ -57,16 +57,31 @@ export const CLUBES_INICIALES: Club[] = [
   },
 ];
 
+export function obtenerFechaActualIso(): string {
+  const now = new Date();
+  const y = String(now.getFullYear()).padStart(4, '0');
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const FECHA_ACTUAL_DEFAULT = obtenerFechaActualIso();
+
 export const CAMPEONATO_ACTUAL: Campeonato = {
   id: 'CAMP_LPZ_2026_01',
   nombre: 'Campeonato Departamental Apertura La Paz 2026',
-  fecha: '2026-08-15',
+  fecha: FECHA_ACTUAL_DEFAULT,
+  fechaFinEvento: FECHA_ACTUAL_DEFAULT,
   lugar: 'Coliseo Cerrado "Julio Borelli Viterito" (Curva Norte Hernando Siles)',
-  estado: 'EN_CURSO',
-  fechaInicioInscripcion: '2026-07-01',
-  fechaFinInscripcion: '2026-08-10',
+  estado: 'CONVOCATORIA',
+  fechaConvocatoria: FECHA_ACTUAL_DEFAULT,
+  fechaInicioInscripcion: FECHA_ACTUAL_DEFAULT,
+  fechaFinInscripcion: FECHA_ACTUAL_DEFAULT,
+  fechaCongresillo: FECHA_ACTUAL_DEFAULT,
+  fechaPesaje: FECHA_ACTUAL_DEFAULT,
   numeroTatamis: 3,
-  faseActual: 7,
+  intentosPesajeMax: 2,
+  faseActual: 1,
   asignaciones: {
     juezPorArea: {
       1: 'USR_JUEZ',

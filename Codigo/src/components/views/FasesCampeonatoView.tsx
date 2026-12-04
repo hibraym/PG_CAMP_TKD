@@ -4,7 +4,20 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { FaseCampeonato, ConfiguracionAsignaciones, ModoInspeccion } from '@/types';
+import { FaseCampeonato, ConfiguracionAsignaciones, ModoInspeccion, Genero } from '@/types';
+import CronogramaTimeline from '@/components/ui/CronogramaTimeline';
+import { EditarInscripcionModal } from '@/components/views/EditarInscripcionModal';
+import { ExcelImportPanel } from '@/components/views/ExcelImportPanel';
+import DatePickerCalendar from '@/components/ui/DatePickerCalendar';
+import { evaluarPermisoEdicionCongresillo } from '@/lib/inscripcionValidation';
+import {
+  clasificarCompetidor,
+  GRADOS_CINTURON_POR_CATEGORIA,
+} from '@/core/rules/classificationEngine';
+import {
+  agruparAtletasPorCategoria,
+  BADGE_GRADO_ESTILO,
+} from '@/lib/agruparPorCategoria';
 import {
   Flag,
   Trophy,
@@ -29,6 +42,10 @@ import {
   Search,
   ShieldCheck,
   Award,
+  Pencil,
+  Trash2,
+  FileSpreadsheet,
+  Sparkles,
 } from 'lucide-react';
 
 interface DefinicionFase {
@@ -191,19 +208,59 @@ export const FasesCampeonatoView: React.FC = () => {
     cambiarFaseCampeonato,
     actualizarAsignacionesAreas,
     corregirPesoInscripcion,
+    editarInscripcionAtleta,
+    eliminarInscripcionAtleta,
+    agregarCompetidorEInscribir,
+    agregarCompetidoresMasivo,
     setVistaActiva,
   } = useChampionship();
 
   const esAdmin = usuarioActual.rol === 'PRESIDENTE';
   const faseActual: FaseCampeonato = campeonato.faseActual ?? 1;
+  const permisoEdicionCongresillo = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
 
   // Fase seleccionada para visualizar detalles (sincroniza inicialmente con la fase activa)
   const [faseVista, setFaseVista] = useState<FaseCampeonato>(faseActual);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
-  // Estado para Fase 3: Congresillo (corrección rápida de pesos)
+  // Estado para Fase 3: Congresillo (corrección rápida de pesos, edición, alta, eliminación y Excel por club)
   const [busquedaCongresillo, setBusquedaCongresillo] = useState('');
   const [pesosEditables, setPesosEditables] = useState<Record<string, string>>({});
+  const [inscripcionEditandoId, setInscripcionEditandoId] = useState<string | null>(null);
+  const [panelCongresilloActivo, setPanelCongresilloActivo] = useState<'NINGUNO' | 'ALTA' | 'EXCEL'>('NINGUNO');
+  const [clubCongresilloId, setClubCongresilloId] = useState<string>(clubes[0]?.id || '');
+
+  // Formulario rápido de alta de atleta en Congresillo (solo Administrador)
+  const [nuevoPrimerNombre, setNuevoPrimerNombre] = useState('');
+  const [nuevoSegundoNombre, setNuevoSegundoNombre] = useState('');
+  const [nuevoApellidoPaterno, setNuevoApellidoPaterno] = useState('');
+  const [nuevoApellidoMaterno, setNuevoApellidoMaterno] = useState('');
+  const [nuevaFechaNac, setNuevaFechaNac] = useState('2013-05-15');
+  const [nuevoGenero, setNuevoGenero] = useState<Genero>('MASCULINO');
+  const [nuevoGrado, setNuevoGrado] = useState('Rojo');
+  const [nuevoPesoInput, setNuevoPesoInput] = useState('51.5');
+  const [nuevoCi, setNuevoCi] = useState('');
+  const [nuevoEmail, setNuevoEmail] = useState('');
+
+  const clubCongresilloEfectivoId = clubCongresilloId || clubes[0]?.id || '';
+  const clubCongresilloActual = clubes.find((c) => c.id === clubCongresilloEfectivoId);
+
+  const nuevoPesoNumerico = parseFloat(nuevoPesoInput.replace(',', '.'));
+  const clasificacionNuevoCongresillo = clasificarCompetidor({
+    fechaNacimiento: nuevaFechaNac,
+    pesoKg: Number.isFinite(nuevoPesoNumerico) ? nuevoPesoNumerico : 0,
+    gradoCinturon: nuevoGrado,
+    genero: nuevoGenero,
+    modalidad: 'KYORUGUI',
+    fechaEvento: campeonato.fecha,
+  });
+
+  const inscripcionEnEdicion = inscripcionEditandoId
+    ? inscripciones.find((i) => i.id === inscripcionEditandoId) || null
+    : null;
+  const atletaEnEdicion = inscripcionEnEdicion
+    ? competidores.find((c) => c.id === inscripcionEnEdicion.competidorId) || null
+    : null;
 
   // Estado para Fase 6: Asignación de Áreas, Jueces e Inspección (Global / Por Área)
   const [juezPorArea, setJuezPorArea] = useState<Record<number, string>>(
@@ -278,6 +335,65 @@ export const FasesCampeonatoView: React.FC = () => {
     setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
   };
 
+  const handleEliminarInscripcionCongresillo = (inscripcionId: string, nombreAtleta: string) => {
+    if (!permisoEdicionCongresillo.puedeEditar) return;
+    const confirmado = window.confirm(
+      `¿Confirmas eliminar al atleta "${nombreAtleta}" de las inscripciones del campeonato?`
+    );
+    if (!confirmado) return;
+    setMensaje(null);
+    const res = eliminarInscripcionAtleta(inscripcionId);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+  };
+
+  const handleAdicionarAtletaCongresillo = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMensaje(null);
+    if (!permisoEdicionCongresillo.puedeEditar) {
+      setMensaje({ tipo: 'error', texto: permisoEdicionCongresillo.motivo });
+      return;
+    }
+    if (!nuevoPrimerNombre.trim() || !nuevoApellidoPaterno.trim() || !nuevaFechaNac) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'Complete Nombre 1, Apellido Paterno y Fecha de Nacimiento para adicionar al atleta.',
+      });
+      return;
+    }
+    const nombreCompleto = [nuevoPrimerNombre.trim(), nuevoSegundoNombre.trim()]
+      .filter(Boolean)
+      .join(' ');
+    const apellidosCompletos = [nuevoApellidoPaterno.trim(), nuevoApellidoMaterno.trim()]
+      .filter(Boolean)
+      .join(' ');
+
+    const res = agregarCompetidorEInscribir({
+      nombre: nombreCompleto,
+      primerNombre: nuevoPrimerNombre.trim(),
+      segundoNombre: nuevoSegundoNombre.trim() || undefined,
+      apellidos: apellidosCompletos,
+      apellidoPaterno: nuevoApellidoPaterno.trim(),
+      apellidoMaterno: nuevoApellidoMaterno.trim() || undefined,
+      ci: nuevoCi.trim() || undefined,
+      email: nuevoEmail.trim() || undefined,
+      fechaNacimiento: nuevaFechaNac,
+      edad: clasificacionNuevoCongresillo.edadCalculada,
+      genero: nuevoGenero,
+      gradoCinturon: nuevoGrado,
+      pesoDeclaradoKg: Number.isFinite(nuevoPesoNumerico) ? nuevoPesoNumerico : 0,
+      clubId: clubCongresilloEfectivoId,
+    });
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    if (res.exito) {
+      setNuevoPrimerNombre('');
+      setNuevoSegundoNombre('');
+      setNuevoApellidoPaterno('');
+      setNuevoApellidoMaterno('');
+      setNuevoCi('');
+      setNuevoEmail('');
+    }
+  };
+
   const irAMesaJuez = () => {
     setVistaActiva('judge');
     router.push('/');
@@ -298,13 +414,20 @@ export const FasesCampeonatoView: React.FC = () => {
                 className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
                   faseActual >= 4
                     ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
-                    : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    : faseActual === 3
+                      ? 'bg-indigo-500/15 border-indigo-400/35 text-indigo-300'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
                 }`}
               >
                 {faseActual >= 4 ? (
                   <>
                     <Lock className="w-3 h-3" />
                     <span>Inscripciones Cerradas</span>
+                  </>
+                ) : faseActual === 3 ? (
+                  <>
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>Congresillo • Edición Solo Admin</span>
                   </>
                 ) : (
                   <>
@@ -381,6 +504,23 @@ export const FasesCampeonatoView: React.FC = () => {
           <span className="font-medium leading-relaxed">{mensaje.texto}</span>
         </div>
       )}
+
+      {/* Línea de tiempo del cronograma sincronizada con el estado actual */}
+      <CronogramaTimeline
+        compact
+        titulo="Línea de Tiempo del Cronograma Oficial"
+        subtitulo="Progreso automático sincronizado con la fase y el estado actual del campeonato."
+        estado={campeonato.estado}
+        fechas={{
+          fechaConvocatoria: campeonato.fechaConvocatoria,
+          fechaInicioInscripcion: campeonato.fechaInicioInscripcion,
+          fechaFinInscripcion: campeonato.fechaFinInscripcion,
+          fechaCongresillo: campeonato.fechaCongresillo,
+          fechaPesaje: campeonato.fechaPesaje,
+          fecha: campeonato.fecha,
+          fechaFinEvento: campeonato.fechaFinEvento,
+        }}
+      />
 
       {/* Selector Visual de las 8 Fases (Responsivo: Grid 2 cols en móvil, 4 en tablet, 8 en escritorio) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
@@ -719,96 +859,421 @@ export const FasesCampeonatoView: React.FC = () => {
               <div>
                 <h4 className="text-base font-black text-white flex items-center space-x-2">
                   <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
-                  <span>Mesa de Congresillo: Corrección Rápida de Pesos e Inscripciones</span>
+                  <span>Mesa de Congresillo: Gestión de Atletas, Plantillas Excel y Pesos</span>
                 </h4>
                 <p className="text-xs text-slate-400">
-                  Ajusta el peso declarado de cualquier competidor y el motor WT recalculará su categoría automáticamente.
+                  Únicamente el Administrador puede adicionar o eliminar atletas, subir plantillas Excel de un club seleccionado y editar inscripciones durante la Fase 3 (Congresillo Técnico).
                 </p>
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="text"
-                  value={busquedaCongresillo}
-                  onChange={(e) => setBusquedaCongresillo(e.target.value)}
-                  placeholder="Buscar atleta o club..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                {permisoEdicionCongresillo.puedeEditar && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPanelCongresilloActivo((prev) => (prev === 'ALTA' ? 'NINGUNO' : 'ALTA'))
+                      }
+                      className={`inline-flex items-center space-x-1.5 px-3 py-2 rounded-lg text-xs font-bold transition border ${
+                        panelCongresilloActivo === 'ALTA'
+                          ? 'bg-blue-600 text-white border-blue-400 shadow'
+                          : 'bg-slate-950 hover:bg-slate-800 text-blue-300 border-blue-700/60'
+                      }`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Adicionar Atleta</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPanelCongresilloActivo((prev) => (prev === 'EXCEL' ? 'NINGUNO' : 'EXCEL'))
+                      }
+                      className={`inline-flex items-center space-x-1.5 px-3 py-2 rounded-lg text-xs font-bold transition border ${
+                        panelCongresilloActivo === 'EXCEL'
+                          ? 'bg-emerald-600 text-white border-emerald-400 shadow'
+                          : 'bg-slate-950 hover:bg-slate-800 text-emerald-300 border-emerald-700/60'
+                      }`}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Subir Plantilla por Club</span>
+                    </button>
+                  </>
+                )}
+                <div className="relative w-full sm:w-56">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="text"
+                    value={busquedaCongresillo}
+                    onChange={(e) => setBusquedaCongresillo(e.target.value)}
+                    placeholder="Buscar atleta o club..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-900 text-slate-400 uppercase font-semibold">
-                  <tr>
-                    <th className="py-2.5 px-3">Atleta</th>
-                    <th className="py-2.5 px-3">Club</th>
-                    <th className="py-2.5 px-3">Categoría Actual</th>
-                    <th className="py-2.5 px-3">Peso Declarado (kg)</th>
-                    <th className="py-2.5 px-3 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800 text-slate-300">
-                  {inscripciones
-                    .filter((insc) => {
-                      const at = competidores.find((c) => c.id === insc.competidorId);
-                      const cl = clubes.find((c) => c.id === insc.clubId);
-                      if (!at) return false;
-                      const q = busquedaCongresillo.toLowerCase();
-                      return (
-                        at.nombre.toLowerCase().includes(q) ||
-                        at.apellidos.toLowerCase().includes(q) ||
-                        (cl?.nombre.toLowerCase().includes(q) ?? false)
-                      );
-                    })
-                    .slice(0, 12)
-                    .map((insc) => {
-                      const at = competidores.find((c) => c.id === insc.competidorId);
-                      const cl = clubes.find((c) => c.id === insc.clubId);
-                      if (!at) return null;
-                      return (
-                        <tr key={insc.id} className="hover:bg-slate-900/50">
-                          <td className="py-2.5 px-3 font-bold text-white">
-                            {at.nombre} {at.apellidos}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-400">{cl?.nombre}</td>
-                          <td className="py-2.5 px-3 font-mono text-amber-300">
-                            {insc.categoriaId.replace(/_/g, ' ')}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="number"
-                              step="0.1"
-                              disabled={!esAdmin}
-                              value={
-                                pesosEditables[insc.id] !== undefined
-                                  ? pesosEditables[insc.id]
-                                  : String(at.pesoDeclaradoKg)
-                              }
-                              onChange={(e) =>
-                                setPesosEditables((prev) => ({
-                                  ...prev,
-                                  [insc.id]: e.target.value,
-                                }))
-                              }
-                              className="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-mono text-xs disabled:opacity-60"
-                            />
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              disabled={!esAdmin}
-                              onClick={() => handleCorregirPeso(insc.id, at.pesoDeclaradoKg)}
-                              className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition disabled:opacity-40"
-                            >
-                              Ajustar Peso
-                            </button>
-                          </td>
+            {!permisoEdicionCongresillo.puedeEditar && (
+              <div className="p-3.5 rounded-xl bg-amber-950/60 border border-amber-700/60 text-amber-200 text-xs flex items-start space-x-2.5">
+                <Lock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block text-amber-100">{permisoEdicionCongresillo.titulo}</strong>
+                  <span className="leading-relaxed">{permisoEdicionCongresillo.motivo}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Panel: Subir Plantilla Excel seleccionando club (Solo Administrador en Fase 3) */}
+            {permisoEdicionCongresillo.puedeEditar && panelCongresilloActivo === 'EXCEL' && (
+              <ExcelImportPanel
+                clubId={clubCongresilloEfectivoId}
+                clubNombre={clubCongresilloActual?.nombre}
+                clubes={clubes}
+                onCambiarClub={setClubCongresilloId}
+                etiquetaModo="Congresillo • Solo Admin"
+                campeonatoNombre={campeonato.nombre}
+                fechaEvento={campeonato.fecha}
+                onImportarMasivo={(lista) => {
+                  const res = agregarCompetidoresMasivo(lista);
+                  setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+                  return res;
+                }}
+              />
+            )}
+
+            {/* Panel: Adicionar Atleta individual en Congresillo (Solo Administrador en Fase 3) */}
+            {permisoEdicionCongresillo.puedeEditar && panelCongresilloActivo === 'ALTA' && (
+              <form
+                onSubmit={handleAdicionarAtletaCongresillo}
+                className="bg-slate-950 border border-indigo-700/60 rounded-2xl p-4 space-y-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                  <div className="flex items-center space-x-2 font-bold text-white text-sm">
+                    <UserPlus className="w-4 h-4 text-blue-400" />
+                    <span>Adicionar Atleta en Congresillo Técnico</span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700">
+                    Exclusivo Administrador
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-slate-300 font-semibold mb-1">Club / Dojang *</label>
+                    <select
+                      value={clubCongresilloEfectivoId}
+                      onChange={(e) => setClubCongresilloId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-bold focus:outline-none focus:border-indigo-500"
+                    >
+                      {clubes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre} ({c.municipioId})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">Nombre 1 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={nuevoPrimerNombre}
+                      onChange={(e) => setNuevoPrimerNombre(e.target.value)}
+                      placeholder="Ej. Mateo"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">Nombre 2</label>
+                    <input
+                      type="text"
+                      value={nuevoSegundoNombre}
+                      onChange={(e) => setNuevoSegundoNombre(e.target.value)}
+                      placeholder="Opcional"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">Apellido Paterno *</label>
+                    <input
+                      type="text"
+                      required
+                      value={nuevoApellidoPaterno}
+                      onChange={(e) => setNuevoApellidoPaterno(e.target.value)}
+                      placeholder="Ej. Vargas"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">Apellido Materno</label>
+                    <input
+                      type="text"
+                      value={nuevoApellidoMaterno}
+                      onChange={(e) => setNuevoApellidoMaterno(e.target.value)}
+                      placeholder="Opcional"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">Fecha de Nacimiento *</label>
+                    <DatePickerCalendar
+                      required
+                      value={nuevaFechaNac}
+                      onChange={setNuevaFechaNac}
+                      minYear={1940}
+                      maxYear={new Date().getFullYear()}
+                      ariaLabel="Fecha de Nacimiento"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">Peso (Kg) *</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={10}
+                        max={200}
+                        required
+                        value={nuevoPesoInput}
+                        onChange={(e) => setNuevoPesoInput(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">Género *</label>
+                      <select
+                        value={nuevoGenero}
+                        onChange={(e) => setNuevoGenero(e.target.value as Genero)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-white focus:outline-none focus:border-indigo-500"
+                      >
+                        <option value="MASCULINO">Masc.</option>
+                        <option value="FEMENINO">Fem.</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">Grado de Cinturón *</label>
+                    <select
+                      value={nuevoGrado}
+                      onChange={(e) => setNuevoGrado(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    >
+                      <optgroup label="Fomento">
+                        {GRADOS_CINTURON_POR_CATEGORIA.FOMENTO.map((g) => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Inicial">
+                        {GRADOS_CINTURON_POR_CATEGORIA.INICIAL.map((g) => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Intermedio">
+                        {GRADOS_CINTURON_POR_CATEGORIA.INTERMEDIO.map((g) => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Avanzado">
+                        {GRADOS_CINTURON_POR_CATEGORIA.AVANZADO.map((g) => (
+                          <option key={g} value={g}>{g}</option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">C.I. (Opcional)</label>
+                    <input
+                      type="text"
+                      value={nuevoCi}
+                      onChange={(e) => setNuevoCi(e.target.value)}
+                      placeholder="Ej. 9843211 LP"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-slate-300 font-semibold mb-1">Correo (Opcional)</label>
+                    <input
+                      type="email"
+                      value={nuevoEmail}
+                      onChange={(e) => setNuevoEmail(e.target.value)}
+                      placeholder="atleta@tkdlapaz.bo"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900 border border-indigo-900/60 rounded-xl p-3">
+                  <div>
+                    <div className="flex items-center space-x-1.5 text-[11px] font-bold text-amber-400">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Clasificación Automática ({clasificacionNuevoCongresillo.edadCalculada} años)</span>
+                    </div>
+                    <p className="text-white font-semibold text-xs">
+                      {clasificacionNuevoCongresillo.descripcionCategoria}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPanelCongresilloActivo('NINGUNO')}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
+                    >
+                      Cerrar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!clasificacionNuevoCongresillo.valido}
+                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold shadow"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Adicionar al Club</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            <div className="space-y-3">
+              {(() => {
+                const inscripcionesFiltradas = inscripciones.filter((insc) => {
+                  const at = competidores.find((c) => c.id === insc.competidorId);
+                  const cl = clubes.find((c) => c.id === insc.clubId);
+                  if (!at) return false;
+                  const q = busquedaCongresillo.toLowerCase();
+                  return (
+                    at.nombre.toLowerCase().includes(q) ||
+                    at.apellidos.toLowerCase().includes(q) ||
+                    (cl?.nombre.toLowerCase().includes(q) ?? false) ||
+                    insc.categoriaId.toLowerCase().includes(q)
+                  );
+                });
+
+                const gruposCongresillo = agruparAtletasPorCategoria(
+                  inscripcionesFiltradas,
+                  (insc) => competidores.find((c) => c.id === insc.competidorId),
+                  campeonato.fecha,
+                  (insc) => insc
+                );
+
+                if (gruposCongresillo.length === 0) {
+                  return (
+                    <div className="text-center py-6 text-xs text-slate-500 bg-slate-950 border border-slate-800 rounded-xl">
+                      No se encontraron competidores que coincidan con la búsqueda.
+                    </div>
+                  );
+                }
+
+                return gruposCongresillo.map((grupo) => (
+                  <div
+                    key={grupo.clave}
+                    className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-indigo-950/40 border-b border-slate-800">
+                      <span className="text-xs font-bold text-amber-300">{grupo.titulo}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                            grupo.genero === 'MASCULINO'
+                              ? 'bg-blue-950/80 text-blue-300 border-blue-800/60'
+                              : 'bg-pink-950/80 text-pink-300 border-pink-800/60'
+                          }`}
+                        >
+                          {grupo.genero === 'MASCULINO' ? 'Masculino' : 'Femenino'}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${BADGE_GRADO_ESTILO[grupo.categoriaGrado]}`}
+                        >
+                          {grupo.categoriaGrado}
+                        </span>
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-white">
+                          {grupo.items.length}{' '}
+                          {grupo.items.length === 1 ? 'atleta' : 'atletas'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-900/70 text-slate-400 uppercase font-semibold text-[10px]">
+                        <tr>
+                          <th className="py-2 px-3">Atleta</th>
+                          <th className="py-2 px-3">Club</th>
+                          <th className="py-2 px-3">Peso Declarado (kg)</th>
+                          <th className="py-2 px-3 text-right">Acción</th>
                         </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800 text-slate-300">
+                        {grupo.items.map(({ item: insc, competidor: at }) => {
+                          const cl = clubes.find((c) => c.id === insc.clubId);
+                          return (
+                            <tr key={insc.id} className="hover:bg-slate-900/50">
+                              <td className="py-2.5 px-3 font-bold text-white">
+                                {at.nombre} {at.apellidos}
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-400">{cl?.nombre}</td>
+                              <td className="py-2.5 px-3">
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  disabled={!permisoEdicionCongresillo.puedeEditar}
+                                  value={
+                                    pesosEditables[insc.id] !== undefined
+                                      ? pesosEditables[insc.id]
+                                      : String(at.pesoDeclaradoKg)
+                                  }
+                                  onChange={(e) =>
+                                    setPesosEditables((prev) => ({
+                                      ...prev,
+                                      [insc.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-mono text-xs disabled:opacity-50"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={!permisoEdicionCongresillo.puedeEditar}
+                                    onClick={() => handleCorregirPeso(insc.id, at.pesoDeclaradoKg)}
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    Ajustar Peso
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!permisoEdicionCongresillo.puedeEditar}
+                                    onClick={() => {
+                                      setMensaje(null);
+                                      setInscripcionEditandoId(insc.id);
+                                    }}
+                                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Editar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!permisoEdicionCongresillo.puedeEditar}
+                                    onClick={() =>
+                                      handleEliminarInscripcionCongresillo(
+                                        insc.id,
+                                        `${at.nombre} ${at.apellidos}`
+                                      )
+                                    }
+                                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-rose-950 hover:bg-rose-800 text-rose-200 border border-rose-700/70 font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                    title="Eliminar atleta de la inscripción"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Eliminar</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ));
+              })()}
             </div>
           </div>
         )}
@@ -987,6 +1452,22 @@ export const FasesCampeonatoView: React.FC = () => {
           </form>
         )}
       </div>
+
+      {/* Modal de Edición Completa de Inscripción (Exclusivo Administrador en Fase 3: Congresillo) */}
+      {permisoEdicionCongresillo.puedeEditar && inscripcionEnEdicion && atletaEnEdicion && (
+        <EditarInscripcionModal
+          inscripcion={inscripcionEnEdicion}
+          atleta={atletaEnEdicion}
+          clubes={clubes}
+          fechaEvento={campeonato.fecha}
+          onCerrar={() => setInscripcionEditandoId(null)}
+          onGuardar={(inscId, datos) => {
+            const res = editarInscripcionAtleta(inscId, datos);
+            setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+            return res;
+          }}
+        />
+      )}
     </div>
   );
 };

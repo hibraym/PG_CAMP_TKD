@@ -3,12 +3,9 @@
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { resolverActorPorEmail } from '@/lib/firebase/authService';
+import { InstitutionalLogos } from '@/components/ui/InstitutionalLogos';
 import { RolUsuario } from '@/types';
 import { 
-  Shield, 
-  Trophy, 
-  Users, 
-  Scale, 
   Sparkles, 
   ArrowRight, 
   Mail, 
@@ -134,8 +131,13 @@ export const LoginScreen: React.FC = () => {
       <header className="border-b border-slate-900 bg-slate-950/70 backdrop-blur-md px-6 py-4">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-600 via-blue-700 to-amber-500 flex items-center justify-center font-black text-xl shadow-lg">
-              TKD
+            <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shadow-lg overflow-hidden flex-shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logos/adtkdlp-lapaz.jpg"
+                alt="ADTKDLP La Paz"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <span className="font-extrabold text-sm sm:text-base tracking-wider text-white">ADTKDLP</span>
@@ -161,46 +163,13 @@ export const LoginScreen: React.FC = () => {
 
           <div className="space-y-2">
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white leading-tight">
-              Gestión Integral de Campeonatos de <span className="bg-gradient-to-r from-red-500 via-amber-400 to-blue-500 bg-clip-text text-transparent">Taekwondo</span>
+              Gestión de Campeonatos de <span className="bg-gradient-to-r from-red-500 via-amber-400 to-blue-500 bg-clip-text text-transparent">Taekwondo</span>
             </h1>
-            <p className="text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
-              Sistema web con control de acceso basado en roles (RBAC). El <strong>Administrador (Presidente)</strong> gestiona la nómina de clubes y usuarios, y los <strong>entrenadores</strong> ingresan con su cuenta de Google.
-            </p>
           </div>
 
-          {/* Tarjetas informativas de roles según documentación de grado */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-            <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-xl flex items-start space-x-2.5">
-              <Shield className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <strong className="text-white block font-bold">Administrador (Presidente ADTKDLP)</strong>
-                <span className="text-slate-400 text-[11px]">Control total: registra clubes, usuarios, roles, llaves y pesajes.</span>
-              </div>
-            </div>
-
-            <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-xl flex items-start space-x-2.5">
-              <Users className="w-4 h-4 text-blue-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <strong className="text-white block font-bold">Entrenadores de Club</strong>
-                <span className="text-slate-400 text-[11px]">Ingreso con Google: inscribe atletas de su club y consulta horarios y llaves.</span>
-              </div>
-            </div>
-
-            <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-xl flex items-start space-x-2.5">
-              <Trophy className="w-4 h-4 text-red-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <strong className="text-white block font-bold">Asistente Técnico (Juez)</strong>
-                <span className="text-slate-400 text-[11px]">Control del marcador digital del tatami y registro de resultados en vivo.</span>
-              </div>
-            </div>
-
-            <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-xl flex items-start space-x-2.5">
-              <Scale className="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <strong className="text-white block font-bold">Asistente Técnico (Inspección)</strong>
-                <span className="text-slate-400 text-[11px]">Acreditación oficial de pesaje y control de equipos de protección.</span>
-              </div>
-            </div>
+          {/* Logo Oficial ADTKDLP centrado */}
+          <div className="flex justify-center pt-1">
+            <InstitutionalLogos />
           </div>
         </div>
 

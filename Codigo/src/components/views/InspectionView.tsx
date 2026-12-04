@@ -1,15 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { Scale, ShieldCheck, CheckCircle2, XCircle, Search, AlertTriangle } from 'lucide-react';
+import { agruparAtletasPorCategoria } from '@/lib/agruparPorCategoria';
+import { obtenerRangoPesoInicial } from '@/core/rules/classificationEngine';
+import { ResultadoPesaje } from '@/types';
+import { Scale, ShieldCheck, CheckCircle2, Search, AlertTriangle } from 'lucide-react';
 
 export const InspectionView: React.FC = () => {
   const { 
+    campeonato,
     competidores, 
     inscripciones, 
     pesajes, 
     clubes, 
+    categorias,
     registrarPesaje, 
     registrarInspeccion 
   } = useChampionship();
@@ -28,21 +33,37 @@ export const InspectionView: React.FC = () => {
   const [espinilleras, setEspinilleras] = useState(true);
   const [empeineras, setEmpeineras] = useState(true);
 
-  const [mensajePesaje, setMensajePesaje] = useState<string | null>(null);
+  const [resultadoPesaje, setResultadoPesaje] = useState<ResultadoPesaje | null>(null);
 
+  const intentosMax = Math.max(1, campeonato.intentosPesajeMax ?? 2);
   const inscripcionActual = inscripciones.find(i => i.id === inscripcionSeleccionadaId) || inscripciones[0];
   const atletaActual = inscripcionActual ? competidores.find(c => c.id === inscripcionActual.competidorId) : null;
   const clubActual = atletaActual ? clubes.find(c => c.id === atletaActual.clubId) : null;
   const pesajeActual = inscripcionActual ? pesajes[inscripcionActual.id] : null;
+  const intentosUsadosActual = pesajeActual?.intentosRealizados ?? 0;
+  const sinIntentosActual = Boolean(
+    pesajeActual && !pesajeActual.pesajeAprobado && intentosUsadosActual >= intentosMax
+  );
+
+  const rangoInicialActual = useMemo(() => {
+    if (!inscripcionActual || !atletaActual) return null;
+    return obtenerRangoPesoInicial({
+      categoriaId: inscripcionActual.categoriaId,
+      pesoDeclaradoKg: inscripcionActual.pesoDeclarado || atletaActual.pesoDeclaradoKg,
+      fechaNacimiento: atletaActual.fechaNacimiento,
+      edad: atletaActual.edad,
+      genero: atletaActual.genero,
+      gradoCinturon: atletaActual.gradoCinturon,
+      fechaEvento: campeonato.fecha,
+      categorias,
+    });
+  }, [inscripcionActual, atletaActual, campeonato.fecha, categorias]);
 
   const handleGuardarPesaje = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inscripcionActual) return;
-    const aprobado = registrarPesaje(inscripcionActual.id, Number(pesoBalanza));
-    setMensajePesaje(aprobado 
-      ? '¡Pesaje validado y atleta habilitado para la competencia!' 
-      : 'Atleta observado: Peso fuera del límite de la división reglamentaria.'
-    );
+    const res = registrarPesaje(inscripcionActual.id, Number(pesoBalanza));
+    setResultadoPesaje(res);
   };
 
   const handleGuardarInspeccion = () => {
@@ -58,14 +79,29 @@ export const InspectionView: React.FC = () => {
     alert('Inspección de equipo registrada con éxito.');
   };
 
-  const listaFiltrada = inscripciones.filter(insc => {
-    const at = competidores.find(c => c.id === insc.competidorId);
-    if (!at) return false;
-    const query = terminoBusqueda.toLowerCase();
-    return at.nombre.toLowerCase().includes(query) || 
-           at.apellidos.toLowerCase().includes(query) || 
-           at.ci.toLowerCase().includes(query);
-  });
+  const listaFiltrada = useMemo(
+    () =>
+      inscripciones.filter(insc => {
+        const at = competidores.find(c => c.id === insc.competidorId);
+        if (!at) return false;
+        const query = terminoBusqueda.toLowerCase();
+        return at.nombre.toLowerCase().includes(query) || 
+               at.apellidos.toLowerCase().includes(query) || 
+               at.ci.toLowerCase().includes(query);
+      }),
+    [inscripciones, competidores, terminoBusqueda]
+  );
+
+  const gruposInspeccion = useMemo(
+    () =>
+      agruparAtletasPorCategoria(
+        listaFiltrada,
+        (insc) => competidores.find((c) => c.id === insc.competidorId),
+        campeonato.fecha,
+        (insc) => insc
+      ),
+    [listaFiltrada, competidores, campeonato.fecha]
+  );
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
@@ -98,49 +134,59 @@ export const InspectionView: React.FC = () => {
           <h3 className="text-sm font-bold text-white border-b border-slate-800 pb-2">
             Competidores Inscritos ({listaFiltrada.length})
           </h3>
-          <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
-            {listaFiltrada.map(insc => {
-              const at = competidores.find(c => c.id === insc.competidorId);
-              if (!at) return null;
-              const cl = clubes.find(c => c.id === at.clubId);
-              const p = pesajes[insc.id];
-              const seleccionado = insc.id === inscripcionSeleccionadaId;
-
-              return (
-                <div
-                  key={insc.id}
-                  onClick={() => {
-                    setInscripcionSeleccionadaId(insc.id);
-                    setPesoBalanza(p ? p.pesoOficialKg : at.pesoDeclaradoKg);
-                    setMensajePesaje(null);
-                  }}
-                  className={`p-3 rounded-xl border cursor-pointer transition ${
-                    seleccionado
-                      ? 'bg-blue-950/60 border-blue-500 shadow-md'
-                      : 'bg-slate-950 border-slate-800 hover:bg-slate-800/40'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-white">
-                      {at.nombre} {at.apellidos}
-                    </span>
-                    {p?.pesajeAprobado ? (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold border border-emerald-800">
-                        PESADO
-                      </span>
-                    ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 font-bold border border-amber-800">
-                        PENDIENTE
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-                    <span>{cl?.nombre}</span>
-                    <span className="font-mono text-slate-300">Decl: {at.pesoDeclaradoKg} kg</span>
-                  </div>
+          <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+            {gruposInspeccion.map((grupo) => (
+              <div key={grupo.clave} className="space-y-1.5">
+                <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/95 border border-slate-800 text-[10px]">
+                  <span className="font-bold text-amber-300 truncate">
+                    {grupo.titulo} • {grupo.genero === 'MASCULINO' ? 'Masc' : 'Fem'} • {grupo.categoriaGrado}
+                  </span>
+                  <span className="font-mono font-bold text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded flex-shrink-0">
+                    {grupo.items.length}
+                  </span>
                 </div>
-              );
-            })}
+                {grupo.items.map(({ item: insc, competidor: at }) => {
+                  const cl = clubes.find(c => c.id === at.clubId);
+                  const p = pesajes[insc.id];
+                  const seleccionado = insc.id === inscripcionSeleccionadaId;
+
+                  return (
+                    <div
+                      key={insc.id}
+                      onClick={() => {
+                        setInscripcionSeleccionadaId(insc.id);
+                        setPesoBalanza(p ? p.pesoOficialKg : at.pesoDeclaradoKg);
+                        setResultadoPesaje(null);
+                      }}
+                      className={`p-3 rounded-xl border cursor-pointer transition ${
+                        seleccionado
+                          ? 'bg-blue-950/60 border-blue-500 shadow-md'
+                          : 'bg-slate-950 border-slate-800 hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-white">
+                          {at.nombre} {at.apellidos}
+                        </span>
+                        {p?.pesajeAprobado ? (
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold border border-emerald-800">
+                            PESADO
+                          </span>
+                        ) : (
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 font-bold border border-amber-800">
+                            PENDIENTE
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+                        <span>{cl?.nombre}</span>
+                        <span className="font-mono text-slate-300">Decl: {at.pesoDeclaradoKg} kg</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -175,8 +221,8 @@ export const InspectionView: React.FC = () => {
                     <label className="block text-xs font-bold text-slate-300 mb-1">
                       Peso Registrado en Báscula Oficial (Kg)
                     </label>
-                    <span className="text-[11px] text-slate-400">
-                      Tolerancia según reglamento: Exacto a la división de peso
+                    <span className="text-[11px] text-slate-400 block">
+                      Rango inicial: <strong className="text-slate-200 font-mono">{rangoInicialActual?.rangoTexto || 'Reglamentario'}</strong> • Intentos: <strong className="text-amber-300 font-mono">{intentosUsadosActual}/{intentosMax}</strong>
                     </span>
                   </div>
 
@@ -185,27 +231,49 @@ export const InspectionView: React.FC = () => {
                       type="number"
                       step="0.05"
                       required
+                      disabled={sinIntentosActual}
                       value={pesoBalanza}
                       onChange={e => setPesoBalanza(parseFloat(e.target.value))}
-                      className="w-32 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xl font-black text-center text-amber-400 font-mono focus:outline-none focus:border-amber-400"
+                      className="w-32 bg-slate-900 border border-slate-700 disabled:opacity-50 rounded-lg px-3 py-2 text-xl font-black text-center text-amber-400 font-mono focus:outline-none focus:border-amber-400"
                     />
                     <button
                       type="submit"
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition shadow-md flex items-center space-x-1"
+                      disabled={sinIntentosActual}
+                      className={`font-bold text-xs px-4 py-2.5 rounded-lg transition shadow-md flex items-center space-x-1 ${
+                        sinIntentosActual
+                          ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}
                     >
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>Validar Peso</span>
+                      <span>{sinIntentosActual ? 'Sin Intentos' : 'Validar Peso'}</span>
                     </button>
                   </div>
                 </div>
 
-                {mensajePesaje && (
-                  <div className={`p-3 rounded-lg text-xs font-medium ${
-                    pesajeActual?.pesajeAprobado 
-                      ? 'bg-emerald-950/60 border border-emerald-600/60 text-emerald-300' 
-                      : 'bg-amber-950/60 border border-amber-600/60 text-amber-300'
+                {resultadoPesaje && (
+                  <div className={`p-3 rounded-lg text-xs font-medium flex items-start space-x-2 border ${
+                    resultadoPesaje.aprobado 
+                      ? 'bg-emerald-950/60 border-emerald-600/60 text-emerald-300' 
+                      : resultadoPesaje.estadoPeso === 'FALTA_PESO'
+                        ? 'bg-amber-950/60 border-amber-600/60 text-amber-300'
+                        : 'bg-rose-950/60 border-rose-600/60 text-rose-300'
                   }`}>
-                    {mensajePesaje}
+                    {resultadoPesaje.aprobado ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      {!resultadoPesaje.aprobado && resultadoPesaje.exito && (
+                        <strong className="block mb-0.5">
+                          {resultadoPesaje.estadoPeso === 'FALTA_PESO'
+                            ? `¡Le falta ${resultadoPesaje.diferenciaKg.toFixed(2)} kg!`
+                            : `¡Le sobra ${resultadoPesaje.diferenciaKg.toFixed(2)} kg!`}
+                        </strong>
+                      )}
+                      <span>{resultadoPesaje.mensaje}</span>
+                    </div>
                   </div>
                 )}
               </form>

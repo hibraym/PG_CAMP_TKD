@@ -68,10 +68,15 @@ export interface Competidor {
   id: string;
   clubId: string;
   nombre: string;
+  primerNombre?: string;
+  segundoNombre?: string;
   apellidos: string;
+  apellidoPaterno?: string;
+  apellidoMaterno?: string;
   ci: string;
   email: string; // Email del competidor para acceso al sistema y notificaciones
   fechaNacimiento: string; // YYYY-MM-DD
+  edad?: number;
   genero: Genero;
   gradoCinturon: string; // Ej: "Blanco", "Amarillo", "Verde", "Rojo", "Negro 1er Dan"
   categoriaGrado: CategoriaGrado;
@@ -92,12 +97,17 @@ export interface ConfiguracionAsignaciones {
 export interface Campeonato {
   id: string;
   nombre: string;
-  fecha: string;
+  fecha: string; // Fecha inicial del evento (y referencia de cálculo de edad)
+  fechaFinEvento?: string; // Fecha fin del evento
   lugar: string; // Ej: "Coliseo Cerrado Julio Borelli Viterito"
-  estado: 'CONVOCATORIA' | 'INSCRIPCIONES_ABIERTAS' | 'CONGRESILLO' | 'EN_CURSO' | 'FINALIZADO';
-  fechaInicioInscripcion: string;
-  fechaFinInscripcion: string;
+  estado: 'CONVOCATORIA' | 'INSCRIPCIONES_ABIERTAS' | 'CONGRESILLO' | 'PESAJE' | 'EN_CURSO' | 'FINALIZADO';
+  fechaConvocatoria?: string; // Fecha de publicación de la convocatoria
+  fechaInicioInscripcion: string; // Fecha inicio de inscripciones
+  fechaFinInscripcion: string; // Fecha fin de inscripciones
+  fechaCongresillo?: string; // Fecha de congresillo técnico
+  fechaPesaje?: string; // Fecha de pesaje oficial
   numeroTatamis: number; // Áreas de competencia simultáneas
+  intentosPesajeMax: number; // Número máximo de intentos de pesaje permitidos en báscula
   faseActual?: FaseCampeonato;
   asignaciones?: ConfiguracionAsignaciones;
 }
@@ -131,6 +141,35 @@ export interface Inscripcion {
   fechaRegistro: string;
 }
 
+export type EstadoPesoPesaje = 'CONFORME' | 'FALTA_PESO' | 'SOBRA_PESO';
+
+export interface IntentoPesaje {
+  numero: number;
+  pesoKg: number;
+  resultado: EstadoPesoPesaje;
+  diferenciaKg: number; // 0 si conforme; > 0 indica cuánto le falta o cuánto le sobra
+  fechaHora: string;
+  observaciones?: string;
+}
+
+export interface ResultadoPesaje {
+  exito: boolean;
+  aprobado: boolean;
+  estadoPeso: EstadoPesoPesaje;
+  diferenciaKg: number;
+  pesoMinKg: number;
+  pesoMaxKg: number;
+  tieneLimitePeso: boolean;
+  esHeavy: boolean;
+  etiquetaDivision: string;
+  rangoTexto: string;
+  intentosUsados: number;
+  intentosMax: number;
+  intentosRestantes: number;
+  descalificado: boolean;
+  mensaje: string;
+}
+
 export interface AcreditacionPesaje {
   id: string;
   inscripcionId: string;
@@ -142,6 +181,11 @@ export interface AcreditacionPesaje {
   habilitado: boolean;
   observaciones?: string;
   fechaPesaje?: string;
+  intentosRealizados?: number;
+  historialIntentos?: IntentoPesaje[];
+  estadoPeso?: EstadoPesoPesaje;
+  diferenciaPesoKg?: number;
+  descalificadoPorPesaje?: boolean;
 }
 
 export interface InspeccionEquipo {

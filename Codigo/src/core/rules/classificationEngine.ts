@@ -11,7 +11,8 @@ import {
 } from '@/types';
 
 export interface ParametrosClasificacion {
-  fechaNacimiento: string; // YYYY-MM-DD
+  fechaNacimiento?: string; // YYYY-MM-DD
+  edad?: number; // Edad directa (opcional, alternativa a fechaNacimiento)
   pesoKg: number;
   gradoCinturon: string;
   genero: Genero;
@@ -26,6 +27,7 @@ export interface ResultadoClasificacion {
   rangoEdadTexto: string;
   categoriaGrado: CategoriaGrado;
   divisionPeso?: DivisionPesoNombre;
+  etiquetaDivisionPeso?: string;
   descripcionCategoria: string;
   pesoMinKg?: number;
   pesoMaxKg?: number;
@@ -33,14 +35,46 @@ export interface ResultadoClasificacion {
 }
 
 /**
- * Calcula la edad del competidor con base en la fecha del evento deportivo
+ * Estima una fecha de nacimiento YYYY-MM-DD consistente con una edad dada respecto a la fecha del evento
+ */
+export function estimarFechaNacimientoPorEdad(edad: number, fechaEvento: string): string {
+  const evento = new Date(fechaEvento);
+  const anioBase = Number.isNaN(evento.getTime()) ? new Date().getFullYear() : evento.getFullYear();
+  const anioNac = Math.max(1920, anioBase - Math.round(edad));
+  return `${anioNac}-01-01`;
+}
+
+/**
+ * Parsea una fecha YYYY-MM-DD en componentes locales sin desfase horario UTC
+ */
+function parsearFechaLocal(fechaISO: string): { anio: number; mes: number; dia: number } | null {
+  const match = fechaISO.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) {
+    return {
+      anio: parseInt(match[1], 10),
+      mes: parseInt(match[2], 10),
+      dia: parseInt(match[3], 10),
+    };
+  }
+  const d = new Date(fechaISO);
+  if (Number.isNaN(d.getTime())) return null;
+  return {
+    anio: d.getUTCFullYear(),
+    mes: d.getUTCMonth() + 1,
+    dia: d.getUTCDate(),
+  };
+}
+
+/**
+ * Calcula la edad exacta del competidor a la fecha del evento deportivo a partir de su fecha de nacimiento
  */
 export function calcularEdadAlEvento(fechaNacimiento: string, fechaEvento: string): number {
-  const nac = new Date(fechaNacimiento);
-  const evento = new Date(fechaEvento);
-  let edad = evento.getFullYear() - nac.getFullYear();
-  const m = evento.getMonth() - nac.getMonth();
-  if (m < 0 || (m === 0 && evento.getDate() < nac.getDate())) {
+  const nac = parsearFechaLocal(fechaNacimiento);
+  const evento = parsearFechaLocal(fechaEvento);
+  if (!nac || !evento) return 0;
+
+  let edad = evento.anio - nac.anio;
+  if (evento.mes < nac.mes || (evento.mes === nac.mes && evento.dia < nac.dia)) {
     edad--;
   }
   return edad;
@@ -102,6 +136,64 @@ export const ETIQUETA_CATEGORIA_GRADO: Record<CategoriaGrado, string> = {
   AVANZADO: 'Categoría Avanzado (Negro 1er Dan a Negro 9no Dan)',
 };
 
+export const TODOS_LOS_GRADOS_CINTURON: string[] = [
+  ...GRADOS_CINTURON_POR_CATEGORIA.FOMENTO,
+  ...GRADOS_CINTURON_POR_CATEGORIA.INICIAL,
+  ...GRADOS_CINTURON_POR_CATEGORIA.INTERMEDIO,
+  ...GRADOS_CINTURON_POR_CATEGORIA.AVANZADO,
+];
+
+/**
+ * Normaliza un texto de grado de cinturón al valor oficial del catálogo (si coincide)
+ */
+export function normalizarGradoCinturon(valor: string): string | null {
+  const limpio = valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!limpio) return null;
+
+  for (const grado of TODOS_LOS_GRADOS_CINTURON) {
+    const gradoNorm = grado
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    if (gradoNorm === limpio) {
+      return grado;
+    }
+  }
+
+  // Coincidencias flexibles comunes en planillas manuales
+  if (limpio.includes('blanco') && limpio.includes('amarill')) return 'Blanco punta amarilla';
+  if (limpio === 'blanco' || limpio.startsWith('blanco ')) return 'Blanco';
+  if (limpio.includes('amarill') && limpio.includes('verde')) return 'Amarillo punta verde';
+  if (limpio === 'amarillo' || limpio.startsWith('amarillo ')) return 'Amarillo';
+  if (limpio.includes('verde') && limpio.includes('azul')) return 'Verde punta azul';
+  if (limpio === 'verde' || limpio.startsWith('verde ')) return 'Verde';
+  if (limpio.includes('azul') && limpio.includes('roj')) return 'Azul punta Roja';
+  if (limpio === 'azul' || limpio.startsWith('azul ')) return 'Azul';
+  if (limpio.includes('roj') && limpio.includes('negr')) return 'Rojo punta negra';
+  if (limpio === 'rojo' || limpio.startsWith('rojo ')) return 'Rojo';
+
+  // Grados Dan (1er a 9no Dan)
+  const matchDan = limpio.match(/(\d)\s*(er|do|ro|to|mo|vo|no|o)?\s*dan/) || limpio.match(/dan\s*(\d)/);
+  if (matchDan) {
+    const num = parseInt(matchDan[1], 10);
+    if (num >= 1 && num <= 9) {
+      return GRADOS_CINTURON_POR_CATEGORIA.AVANZADO[num - 1];
+    }
+  }
+  if (limpio === 'negro' || limpio.includes('poom')) {
+    return 'Negro 1er Dan';
+  }
+
+  return null;
+}
+
 /**
  * Determina la categoría de grado según los estatutos de la FBT / ADTKDLP
  */
@@ -148,8 +240,8 @@ export interface DivisionReglamentaria {
 }
 
 export function obtenerDivisionesPeso(rangoEdad: RangoEdad, genero: Genero): DivisionReglamentaria[] {
-  // Infantiles (10-11 años)
-  if (rangoEdad === 'INFANTIL') {
+  // Pre-infantiles (6-9 años) e Infantiles (10-11 años)
+  if (rangoEdad === 'PRE_INFANTIL_A' || rangoEdad === 'PRE_INFANTIL_B' || rangoEdad === 'INFANTIL') {
     return [
       { nombre: 'FIN', etiqueta: 'Fin (hasta 27 kg)', minKg: 0, maxKg: 27 },
       { nombre: 'FLY', etiqueta: 'Fly (27.1 a 30 kg)', minKg: 27.1, maxKg: 30 },
@@ -257,8 +349,10 @@ export function obtenerDivisionesPeso(rangoEdad: RangoEdad, genero: Genero): Div
  */
 export function clasificarCompetidor(params: ParametrosClasificacion): ResultadoClasificacion {
   const observaciones: string[] = [];
+  const tieneFechaNac = Boolean(params.fechaNacimiento && params.fechaNacimiento.trim());
+  const tieneEdadDirecta = typeof params.edad === 'number' && !Number.isNaN(params.edad) && params.edad > 0;
   
-  if (!params.fechaNacimiento) {
+  if (!tieneFechaNac && !tieneEdadDirecta) {
     observaciones.push('Falta fecha de nacimiento (Regla RG-01)');
   }
   if (!params.gradoCinturon) {
@@ -268,7 +362,11 @@ export function clasificarCompetidor(params: ParametrosClasificacion): Resultado
     observaciones.push('El peso es obligatorio para la modalidad Kyorugui (Regla RG-01)');
   }
 
-  const edad = calcularEdadAlEvento(params.fechaNacimiento, params.fechaEvento);
+  const edad = tieneFechaNac
+    ? calcularEdadAlEvento(params.fechaNacimiento!, params.fechaEvento)
+    : tieneEdadDirecta
+      ? Math.floor(params.edad!)
+      : 0;
   const infoEdad = obtenerRangoEdad(edad);
   const catGrado = mapearCategoriaGrado(params.gradoCinturon);
 
@@ -277,16 +375,18 @@ export function clasificarCompetidor(params: ParametrosClasificacion): Resultado
   }
 
   let divisionPeso: DivisionPesoNombre | undefined;
+  let etiquetaDivisionPeso: string | undefined;
   let pesoMin: number | undefined;
   let pesoMax: number | undefined;
   let descPeso = '';
 
   if (params.modalidad === 'KYORUGUI' && params.pesoKg > 0) {
     const divisiones = obtenerDivisionesPeso(infoEdad.rango, params.genero);
-    const coincidencia = divisiones.find(d => params.pesoKg >= d.minKg && params.pesoKg <= d.maxKg);
+    const coincidencia = divisiones.find(d => params.pesoKg <= d.maxKg);
     
     if (coincidencia) {
       divisionPeso = coincidencia.nombre;
+      etiquetaDivisionPeso = coincidencia.etiqueta;
       pesoMin = coincidencia.minKg;
       pesoMax = coincidencia.maxKg;
       descPeso = ` [${coincidencia.etiqueta}]`;
@@ -304,9 +404,200 @@ export function clasificarCompetidor(params: ParametrosClasificacion): Resultado
     rangoEdadTexto: infoEdad.texto,
     categoriaGrado: catGrado,
     divisionPeso,
+    etiquetaDivisionPeso,
     pesoMinKg: pesoMin,
     pesoMaxKg: pesoMax,
     descripcionCategoria: descFinal,
     observaciones
+  };
+}
+
+export interface RangoPesoInicial {
+  tieneLimitePeso: boolean;
+  pesoMinKg: number;
+  pesoMaxKg: number;
+  esHeavy: boolean;
+  etiquetaDivision: string;
+  rangoTexto: string;
+}
+
+export interface EvaluacionPesoContraRango {
+  aprobado: boolean;
+  estadoPeso: 'CONFORME' | 'FALTA_PESO' | 'SOBRA_PESO';
+  diferenciaKg: number;
+  rango: RangoPesoInicial;
+}
+
+function formatearRangoTexto(minKg: number, maxKg: number, esHeavy: boolean): string {
+  if (minKg <= 0 && !esHeavy) {
+    return `Hasta ${maxKg.toFixed(2)} kg`;
+  }
+  if (esHeavy) {
+    return `Desde ${minKg.toFixed(2)} kg (sin límite superior)`;
+  }
+  return `${minKg.toFixed(2)} kg a ${maxKg.toFixed(2)} kg`;
+}
+
+/**
+ * Resuelve el rango de peso reglamentario de la categoría en la que fue inscrito inicialmente un competidor.
+ */
+export function obtenerRangoPesoInicial(params: {
+  categoriaId: string;
+  pesoDeclaradoKg: number;
+  fechaNacimiento?: string;
+  edad?: number;
+  genero: Genero;
+  gradoCinturon: string;
+  fechaEvento: string;
+  categorias?: CategoriaCompetencia[];
+}): RangoPesoInicial {
+  const catIdUpper = (params.categoriaId || '').toUpperCase();
+
+  // Poomsae o categoría libre no restringe peso
+  if (catIdUpper.startsWith('POOMSAE_') || catIdUpper.endsWith('_LIBRE')) {
+    return {
+      tieneLimitePeso: false,
+      pesoMinKg: 0,
+      pesoMaxKg: 999,
+      esHeavy: true,
+      etiquetaDivision: 'Sin límite de peso (Libre / Poomsae)',
+      rangoTexto: 'Sin límite de peso',
+    };
+  }
+
+  // 1. Determinar rango de edad del atleta
+  const clasificacionInicial = clasificarCompetidor({
+    fechaNacimiento: params.fechaNacimiento,
+    edad: params.edad,
+    pesoKg: params.pesoDeclaradoKg,
+    gradoCinturon: params.gradoCinturon,
+    genero: params.genero,
+    modalidad: 'KYORUGUI',
+    fechaEvento: params.fechaEvento,
+  });
+
+  const divisiones = obtenerDivisionesPeso(clasificacionInicial.rangoEdad, params.genero);
+
+  // 2. Buscar la división exacta correspondiente a la categoría registrada inicialmente (categoriaId)
+  const prefijoRango = `${clasificacionInicial.rangoEdad}_`;
+  const divisionPorId = divisiones.find(
+    (d) => catIdUpper === `${prefijoRango}${d.nombre}` || catIdUpper.startsWith(`${prefijoRango}${d.nombre}_`)
+  );
+
+  // 3. Si no coincide por prefijo de rango actual, intentar buscar por cualquier coincidencia en categorías personalizadas
+  const categoriaCatalogo = params.categorias?.find(
+    (c) => c.id.toUpperCase() === catIdUpper && c.genero === params.genero
+  );
+
+  if (divisionPorId) {
+    const esHeavy = divisionPorId.nombre === 'HEAVY' || divisionPorId.maxKg >= 999;
+    return {
+      tieneLimitePeso: true,
+      pesoMinKg: divisionPorId.minKg,
+      pesoMaxKg: divisionPorId.maxKg,
+      esHeavy,
+      etiquetaDivision: divisionPorId.etiqueta,
+      rangoTexto: formatearRangoTexto(divisionPorId.minKg, divisionPorId.maxKg, esHeavy),
+    };
+  }
+
+  if (categoriaCatalogo) {
+    if (categoriaCatalogo.modalidad === 'POOMSAE' || categoriaCatalogo.nombreDivisionPeso === 'LIBRE') {
+      return {
+        tieneLimitePeso: false,
+        pesoMinKg: 0,
+        pesoMaxKg: 999,
+        esHeavy: true,
+        etiquetaDivision: categoriaCatalogo.descripcion,
+        rangoTexto: 'Sin límite de peso',
+      };
+    }
+    const minKg = categoriaCatalogo.pesoMinKg ?? 0;
+    const maxKg = categoriaCatalogo.pesoMaxKg ?? 999;
+    const esHeavy = categoriaCatalogo.nombreDivisionPeso === 'HEAVY' || maxKg >= 999;
+    return {
+      tieneLimitePeso: true,
+      pesoMinKg: minKg,
+      pesoMaxKg: maxKg,
+      esHeavy,
+      etiquetaDivision: categoriaCatalogo.descripcion,
+      rangoTexto: formatearRangoTexto(minKg, maxKg, esHeavy),
+    };
+  }
+
+  // 4. Respaldo: división calculada a partir del peso declarado inicialmente
+  if (
+    clasificacionInicial.divisionPeso &&
+    clasificacionInicial.pesoMinKg !== undefined &&
+    clasificacionInicial.pesoMaxKg !== undefined
+  ) {
+    const esHeavy = clasificacionInicial.divisionPeso === 'HEAVY' || clasificacionInicial.pesoMaxKg >= 999;
+    return {
+      tieneLimitePeso: true,
+      pesoMinKg: clasificacionInicial.pesoMinKg,
+      pesoMaxKg: clasificacionInicial.pesoMaxKg,
+      esHeavy,
+      etiquetaDivision: clasificacionInicial.etiquetaDivisionPeso || clasificacionInicial.divisionPeso,
+      rangoTexto: formatearRangoTexto(clasificacionInicial.pesoMinKg, clasificacionInicial.pesoMaxKg, esHeavy),
+    };
+  }
+
+  return {
+    tieneLimitePeso: false,
+    pesoMinKg: 0,
+    pesoMaxKg: 999,
+    esHeavy: true,
+    etiquetaDivision: params.categoriaId.replace(/_/g, ' '),
+    rangoTexto: 'Sin rango definido',
+  };
+}
+
+/**
+ * Evalúa un peso medido en báscula frente al rango de peso de la categoría inicialmente registrada.
+ * Indica si el atleta está conforme, si le falta peso o si le sobra peso, con la diferencia exacta en kg.
+ */
+export function evaluarPesoEnRangoInicial(
+  pesoMedidoKg: number,
+  rango: RangoPesoInicial
+): EvaluacionPesoContraRango {
+  if (!rango.tieneLimitePeso) {
+    return {
+      aprobado: true,
+      estadoPeso: 'CONFORME',
+      diferenciaKg: 0,
+      rango,
+    };
+  }
+
+  // Evitar imprecisiones de punto flotante (ej. 53.00000000000001)
+  const pesoRedondeado = Math.round(pesoMedidoKg * 100) / 100;
+  const minRedondeado = Math.round(rango.pesoMinKg * 100) / 100;
+  const maxRedondeado = Math.round(rango.pesoMaxKg * 100) / 100;
+
+  if (minRedondeado > 0 && pesoRedondeado < minRedondeado) {
+    const falta = Math.round((minRedondeado - pesoRedondeado) * 100) / 100;
+    return {
+      aprobado: false,
+      estadoPeso: 'FALTA_PESO',
+      diferenciaKg: falta,
+      rango,
+    };
+  }
+
+  if (!rango.esHeavy && pesoRedondeado > maxRedondeado) {
+    const sobra = Math.round((pesoRedondeado - maxRedondeado) * 100) / 100;
+    return {
+      aprobado: false,
+      estadoPeso: 'SOBRA_PESO',
+      diferenciaKg: sobra,
+      rango,
+    };
+  }
+
+  return {
+    aprobado: true,
+    estadoPeso: 'CONFORME',
+    diferenciaKg: 0,
+    rango,
   };
 }

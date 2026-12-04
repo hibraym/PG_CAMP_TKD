@@ -5,6 +5,7 @@
 :root {
   --background: #0b1120;
   --foreground: #f1f5f9;
+  color-scheme: dark;
 }
 
 body {

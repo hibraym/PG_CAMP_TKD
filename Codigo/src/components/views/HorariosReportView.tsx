@@ -48,7 +48,10 @@ export const HorariosReportView: React.FC = () => {
             Horarios, Tatamis en Vivo y Cronograma de Combates
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-            {campeonato.lugar} • <strong className="text-white">{campeonato.numeroTatamis} Tatamis</strong> | Fecha oficial: {campeonato.fecha}
+            {campeonato.lugar} • <strong className="text-white">{campeonato.numeroTatamis} Tatamis</strong> | Fecha oficial:{' '}
+            {campeonato.fechaFinEvento && campeonato.fechaFinEvento !== campeonato.fecha
+              ? `${campeonato.fecha} al ${campeonato.fechaFinEvento}`
+              : campeonato.fecha}
           </p>
         </div>
 

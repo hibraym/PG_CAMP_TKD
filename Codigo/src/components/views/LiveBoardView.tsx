@@ -25,7 +25,10 @@ export const LiveBoardView: React.FC = () => {
             {campeonato.nombre}
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-            Áreas de competencia en paralelo: <strong className="text-white">{campeonato.numeroTatamis} Tatamis</strong> | Horario oficial: {campeonato.fecha}
+            Áreas de competencia en paralelo: <strong className="text-white">{campeonato.numeroTatamis} Tatamis</strong> | Fecha oficial:{' '}
+            {campeonato.fechaFinEvento && campeonato.fechaFinEvento !== campeonato.fecha
+              ? `${campeonato.fecha} al ${campeonato.fechaFinEvento}`
+              : campeonato.fecha}
           </p>
         </div>
 

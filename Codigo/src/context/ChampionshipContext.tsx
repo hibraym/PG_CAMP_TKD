@@ -7,7 +7,10 @@ import {
   Competidor, 
   Combate, 
   Inscripcion, 
+  EstadoInscripcion,
   AcreditacionPesaje, 
+  IntentoPesaje,
+  ResultadoPesaje,
   InspeccionEquipo, 
   RankingClub, 
   Usuario,
@@ -27,9 +30,19 @@ import {
   CLUBES_INICIALES, 
   ATLETAS_INICIALES,
   ASOCIACIONES_INICIALES,
-  CATEGORIAS_INICIALES
+  CATEGORIAS_INICIALES,
+  obtenerFechaActualIso,
 } from '@/lib/mockData';
-import { clasificarCompetidor } from '@/core/rules/classificationEngine';
+import {
+  evaluarHabilitacionInscripciones,
+  evaluarPermisoEdicionCongresillo,
+} from '@/lib/inscripcionValidation';
+import {
+  clasificarCompetidor,
+  estimarFechaNacimientoPorEdad,
+  obtenerRangoPesoInicial,
+  evaluarPesoEnRangoInicial,
+} from '@/core/rules/classificationEngine';
 import { 
   generarLlaveEliminacionDirecta 
 } from '@/core/brackets/bracketGenerator';
@@ -56,6 +69,42 @@ import {
   resolverActorPorEmail,
   traducirErrorFirebase
 } from '@/lib/firebase/authService';
+
+export interface DatosInscripcionCompetidor {
+  nombre: string;
+  primerNombre?: string;
+  segundoNombre?: string;
+  apellidos: string;
+  apellidoPaterno?: string;
+  apellidoMaterno?: string;
+  ci?: string;
+  email?: string;
+  fechaNacimiento?: string;
+  edad?: number;
+  genero: 'MASCULINO' | 'FEMENINO';
+  gradoCinturon: string;
+  pesoDeclaradoKg: number;
+  clubId: string;
+  modalidad?: Modalidad;
+}
+
+export interface DatosEdicionInscripcion {
+  nombre: string;
+  primerNombre?: string;
+  segundoNombre?: string;
+  apellidos: string;
+  apellidoPaterno?: string;
+  apellidoMaterno?: string;
+  ci?: string;
+  email?: string;
+  fechaNacimiento: string;
+  genero: Genero;
+  gradoCinturon: string;
+  pesoDeclaradoKg: number;
+  clubId: string;
+  estado?: EstadoInscripcion;
+  observaciones?: string;
+}
 
 interface ChampionshipContextType {
   campeonato: Campeonato;
@@ -94,6 +143,8 @@ interface ChampionshipContextType {
   cambiarFaseCampeonato: (nuevaFase: FaseCampeonato) => { exito: boolean; mensaje: string };
   actualizarAsignacionesAreas: (config: ConfiguracionAsignaciones) => { exito: boolean; mensaje: string };
   corregirPesoInscripcion: (inscripcionId: string, nuevoPesoKg: number) => { exito: boolean; mensaje: string };
+  editarInscripcionAtleta: (inscripcionId: string, datos: DatosEdicionInscripcion) => { exito: boolean; mensaje: string };
+  eliminarInscripcionAtleta: (inscripcionId: string) => { exito: boolean; mensaje: string };
 
   agregarMunicipio: (datos: { nombre: string; municipio: string }) => { exito: boolean; mensaje: string };
   eliminarMunicipio: (municipioId: string) => { exito: boolean; mensaje: string };
@@ -137,17 +188,15 @@ interface ChampionshipContextType {
   toggleEstadoUsuario: (usuarioId: string) => { exito: boolean; mensaje: string };
   
   // Acciones protegidas por rol
-  agregarCompetidorEInscribir: (datos: {
-    nombre: string;
-    apellidos: string;
-    ci: string;
-    email: string; // Nuevo campo de email para el competidor
-    fechaNacimiento: string;
-    genero: 'MASCULINO' | 'FEMENINO';
-    gradoCinturon: string;
-    pesoDeclaradoKg: number;
-    clubId: string;
-  }) => { exito: boolean; mensaje: string };
+  agregarCompetidorEInscribir: (datos: DatosInscripcionCompetidor) => { exito: boolean; mensaje: string };
+
+  agregarCompetidoresMasivo: (lista: DatosInscripcionCompetidor[]) => {
+    exito: boolean;
+    registrados: number;
+    omitidos: number;
+    errores: string[];
+    mensaje: string;
+  };
 
   generarLlavesParaCategoria: (
     categoriaId: string,
@@ -156,7 +205,8 @@ interface ChampionshipContextType {
     duracionEstimadaMinutos?: number
   ) => boolean;
   
-  registrarPesaje: (inscripcionId: string, pesoOficialKg: number, observaciones?: string) => boolean;
+  registrarPesaje: (inscripcionId: string, pesoOficialKg: number, observaciones?: string) => ResultadoPesaje;
+  reiniciarIntentosPesaje: (inscripcionId: string) => { exito: boolean; mensaje: string };
   
   registrarInspeccion: (combateId: string, inscripcionId: string, equipo: {
     casco: boolean;
@@ -186,6 +236,29 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   const [campeonatos, setCampeonatos] = useState<Campeonato[]>([CAMPEONATO_ACTUAL]);
   const [campeonatoActivoId, setCampeonatoActivoId] = useState<string>(CAMPEONATO_ACTUAL.id);
   const campeonato = campeonatos.find(c => c.id === campeonatoActivoId) || campeonatos[0];
+
+  // Sincronizar las fechas por defecto del campeonato inicial con la fecha local del cliente
+  useEffect(() => {
+    const hoy = obtenerFechaActualIso();
+    setCampeonatos((prev) =>
+      prev.map((c) =>
+        c.id === CAMPEONATO_ACTUAL.id &&
+        c.fecha === CAMPEONATO_ACTUAL.fecha &&
+        c.fechaInicioInscripcion === CAMPEONATO_ACTUAL.fechaInicioInscripcion
+          ? {
+              ...c,
+              fecha: hoy,
+              fechaFinEvento: hoy,
+              fechaConvocatoria: hoy,
+              fechaInicioInscripcion: hoy,
+              fechaFinInscripcion: hoy,
+              fechaCongresillo: hoy,
+              fechaPesaje: hoy,
+            }
+          : c
+      )
+    );
+  }, []);
   
   // Estado de sesión y usuario actual
   const [sesionIniciada, setSesionIniciada] = useState<boolean>(false);
@@ -348,7 +421,33 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     if (usuarioActual.rol !== 'PRESIDENTE') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede modificar el campeonato.' };
     }
-    setCampeonatos(prev => prev.map(c => (c.id === campeonato.id ? { ...c, ...datos } : c)));
+    const fasePorEstado: Record<Campeonato['estado'], FaseCampeonato> = {
+      CONVOCATORIA: 1,
+      INSCRIPCIONES_ABIERTAS: 2,
+      CONGRESILLO: 3,
+      PESAJE: 5,
+      EN_CURSO: 7,
+      FINALIZADO: 8,
+    };
+    const datosNormalizados: Partial<Campeonato> = {
+      ...datos,
+      ...(datos.intentosPesajeMax !== undefined
+        ? { intentosPesajeMax: Math.max(1, Math.min(10, Math.round(Number(datos.intentosPesajeMax) || 1))) }
+        : {}),
+    };
+    setCampeonatos(prev =>
+      prev.map(c => {
+        if (c.id !== campeonato.id) return c;
+        const estadoCambio = datosNormalizados.estado !== undefined && datosNormalizados.estado !== c.estado;
+        return {
+          ...c,
+          ...datosNormalizados,
+          ...(estadoCambio && datosNormalizados.estado && datosNormalizados.faseActual === undefined
+            ? { faseActual: fasePorEstado[datosNormalizados.estado] }
+            : {}),
+        };
+      })
+    );
     return { exito: true, mensaje: 'Datos del campeonato actualizados correctamente.' };
   };
 
@@ -359,7 +458,9 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     const nuevoCamp: Campeonato = {
       ...datos,
       id: `CAMP_${Date.now()}`,
-      faseActual: datos.faseActual ?? 1,
+      estado: 'CONVOCATORIA',
+      intentosPesajeMax: Math.max(1, Math.min(10, Math.round(Number(datos.intentosPesajeMax) || 2))),
+      faseActual: 1,
       asignaciones: datos.asignaciones ?? {
         juezPorArea: {},
         modoInspeccion: 'GLOBAL',
@@ -392,8 +493,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       2: 'INSCRIPCIONES_ABIERTAS',
       3: 'CONGRESILLO',
       4: 'CONGRESILLO',
-      5: 'CONGRESILLO',
-      6: 'CONGRESILLO',
+      5: 'PESAJE',
+      6: 'PESAJE',
       7: 'EN_CURSO',
       8: 'FINALIZADO',
     };
@@ -435,12 +536,13 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // Fase 3 (Congresillo Técnico): Corregir peso declarado y recalcular categoría automáticamente
+  // Fase 3 (Congresillo Técnico): Corregir peso declarado y recalcular categoría automáticamente (Exclusivo Administrador)
   const corregirPesoInscripcion = (inscripcionId: string, nuevoPesoKg: number) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    const permiso = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+    if (!permiso.puedeEditar) {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador puede ajustar pesos en Congresillo Técnico.',
+        mensaje: permiso.motivo,
       };
     }
     if (!nuevoPesoKg || nuevoPesoKg <= 0) {
@@ -453,12 +555,16 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     const atleta = competidores.find(c => c.id === insc.competidorId);
     if (!atleta) return { exito: false, mensaje: 'Competidor no encontrado.' };
 
+    const modalidad: Modalidad = insc.categoriaId.toUpperCase().startsWith('POOMSAE_')
+      ? 'POOMSAE'
+      : 'KYORUGUI';
+
     const clasificacion = clasificarCompetidor({
       fechaNacimiento: atleta.fechaNacimiento,
       pesoKg: nuevoPesoKg,
       gradoCinturon: atleta.gradoCinturon,
       genero: atleta.genero,
-      modalidad: 'KYORUGUI',
+      modalidad,
       fechaEvento: campeonato.fecha,
     });
 
@@ -469,7 +575,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    const nuevaCatId = clasificacion.rangoEdad + '_' + (clasificacion.divisionPeso || 'LIBRE');
+    const nuevaCatId =
+      modalidad === 'POOMSAE'
+        ? `POOMSAE_${clasificacion.rangoEdad}`
+        : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`;
 
     setCompetidores(prev =>
       prev.map(c => (c.id === atleta.id ? { ...c, pesoDeclaradoKg: nuevoPesoKg } : c))
@@ -490,6 +599,150 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     return {
       exito: true,
       mensaje: `Peso de ${atleta.nombre} ${atleta.apellidos} corregido a ${nuevoPesoKg} kg → ${clasificacion.descripcionCategoria}.`,
+    };
+  };
+
+  // Fase 3 (Congresillo Técnico): Edición completa de inscripción de atleta (Exclusivo Administrador)
+  const editarInscripcionAtleta = (inscripcionId: string, datos: DatosEdicionInscripcion) => {
+    const permiso = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+    if (!permiso.puedeEditar) {
+      return {
+        exito: false,
+        mensaje: permiso.motivo,
+      };
+    }
+
+    const insc = inscripciones.find(i => i.id === inscripcionId);
+    if (!insc) return { exito: false, mensaje: 'Inscripción no encontrada.' };
+
+    const atleta = competidores.find(c => c.id === insc.competidorId);
+    if (!atleta) return { exito: false, mensaje: 'Competidor no encontrado.' };
+
+    const nombreLimpio = datos.nombre.trim();
+    const apellidosLimpios = datos.apellidos.trim();
+    if (!nombreLimpio || !apellidosLimpios) {
+      return { exito: false, mensaje: 'El nombre y los apellidos del atleta son obligatorios.' };
+    }
+    if (!datos.fechaNacimiento) {
+      return { exito: false, mensaje: 'La fecha de nacimiento es obligatoria.' };
+    }
+    if (!Number.isFinite(datos.pesoDeclaradoKg) || datos.pesoDeclaradoKg <= 0) {
+      return { exito: false, mensaje: 'Ingrese un peso válido mayor a 0 kg.' };
+    }
+
+    const modalidad: Modalidad = insc.categoriaId.toUpperCase().startsWith('POOMSAE_')
+      ? 'POOMSAE'
+      : 'KYORUGUI';
+
+    const clasificacion = clasificarCompetidor({
+      fechaNacimiento: datos.fechaNacimiento,
+      pesoKg: datos.pesoDeclaradoKg,
+      gradoCinturon: datos.gradoCinturon,
+      genero: datos.genero,
+      modalidad,
+      fechaEvento: campeonato.fecha,
+    });
+
+    if (!clasificacion.valido) {
+      return {
+        exito: false,
+        mensaje: `Observación de clasificación: ${clasificacion.observaciones.join(', ')}`,
+      };
+    }
+
+    const nuevaCatId =
+      modalidad === 'POOMSAE'
+        ? `POOMSAE_${clasificacion.rangoEdad}`
+        : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`;
+
+    const clubFinal = datos.clubId || atleta.clubId;
+    const emailFinal = (datos.email || '').trim().toLowerCase() || atleta.email;
+    const ciFinal = (datos.ci || '').trim() || 'S/N';
+
+    setCompetidores(prev =>
+      prev.map(c =>
+        c.id === atleta.id
+          ? {
+              ...c,
+              clubId: clubFinal,
+              nombre: nombreLimpio,
+              primerNombre: datos.primerNombre?.trim() || undefined,
+              segundoNombre: datos.segundoNombre?.trim() || undefined,
+              apellidos: apellidosLimpios,
+              apellidoPaterno: datos.apellidoPaterno?.trim() || undefined,
+              apellidoMaterno: datos.apellidoMaterno?.trim() || undefined,
+              ci: ciFinal,
+              email: emailFinal,
+              fechaNacimiento: datos.fechaNacimiento,
+              edad: clasificacion.edadCalculada,
+              genero: datos.genero,
+              gradoCinturon: datos.gradoCinturon,
+              categoriaGrado: clasificacion.categoriaGrado,
+              pesoDeclaradoKg: datos.pesoDeclaradoKg,
+            }
+          : c
+      )
+    );
+
+    setInscripciones(prev =>
+      prev.map(i =>
+        i.id === inscripcionId
+          ? {
+              ...i,
+              clubId: clubFinal,
+              categoriaId: nuevaCatId,
+              pesoDeclarado: datos.pesoDeclaradoKg,
+              estado: datos.estado || i.estado,
+              observaciones:
+                datos.observaciones?.trim() ||
+                `Editado en Congresillo: ${clasificacion.descripcionCategoria}`,
+            }
+          : i
+      )
+    );
+
+    return {
+      exito: true,
+      mensaje: `Inscripción de ${nombreLimpio} ${apellidosLimpios} actualizada en Congresillo → ${clasificacion.descripcionCategoria}.`,
+    };
+  };
+
+  // Fase 3 (Congresillo Técnico): Eliminar atleta/inscripción (Exclusivo Administrador)
+  const eliminarInscripcionAtleta = (inscripcionId: string) => {
+    const permiso = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+    if (!permiso.puedeEditar) {
+      return {
+        exito: false,
+        mensaje: permiso.motivo,
+      };
+    }
+
+    const insc = inscripciones.find(i => i.id === inscripcionId);
+    if (!insc) {
+      return { exito: false, mensaje: 'Inscripción no encontrada.' };
+    }
+
+    const atleta = competidores.find(c => c.id === insc.competidorId);
+    const nombreAtleta = atleta ? `${atleta.nombre} ${atleta.apellidos}` : inscripcionId;
+
+    const otrasInscripcionesDelAtleta = inscripciones.some(
+      i => i.id !== inscripcionId && i.competidorId === insc.competidorId
+    );
+
+    setInscripciones(prev => prev.filter(i => i.id !== inscripcionId));
+    if (!otrasInscripcionesDelAtleta) {
+      setCompetidores(prev => prev.filter(c => c.id !== insc.competidorId));
+    }
+    setPesajes(prev => {
+      if (!prev[inscripcionId]) return prev;
+      const copia = { ...prev };
+      delete copia[inscripcionId];
+      return copia;
+    });
+
+    return {
+      exito: true,
+      mensaje: `Atleta "${nombreAtleta}" eliminado de las inscripciones en Congresillo.`,
     };
   };
 
@@ -871,6 +1124,11 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
         cartaDeslindeFirmada: true,
         habilitado: true,
         fechaPesaje: '2026-08-14 17:00',
+        intentosRealizados: 0,
+        historialIntentos: [],
+        estadoPeso: 'CONFORME',
+        diferenciaPesoKg: 0,
+        descalificadoPorPesaje: false,
       };
     });
 
@@ -912,18 +1170,22 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     setCombates([...resultadoLlave.combates, ...resultadoMayores.combates]);
   }, []);
 
+  // Helper para construir correo por defecto si el instructor no ingresó email en carga masiva
+  const generarEmailAutomatico = (nombre: string, apellidos: string, sufijo: string) => {
+    const limpiar = (txt: string) =>
+      txt
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '.')
+        .replace(/^\.+|\.+$/g, '');
+    const p1 = limpiar(nombre.split(' ')[0] || 'atleta');
+    const p2 = limpiar(apellidos.split(' ')[0] || sufijo);
+    return `${p1}.${p2}@tkdlapaz.bo`;
+  };
+
   // Validación de permiso: Solo INSTRUCTOR o PRESIDENTE pueden registrar competidores
-  const agregarCompetidorEInscribir = (datos: {
-    nombre: string;
-    apellidos: string;
-    ci: string;
-    email: string;
-    fechaNacimiento: string;
-    genero: 'MASCULINO' | 'FEMENINO';
-    gradoCinturon: string;
-    pesoDeclaradoKg: number;
-    clubId: string;
-  }) => {
+  const agregarCompetidorEInscribir = (datos: DatosInscripcionCompetidor) => {
     if (usuarioActual.rol !== 'PRESIDENTE' && usuarioActual.rol !== 'INSTRUCTOR') {
       return { 
         exito: false, 
@@ -931,12 +1193,36 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    const estadoInscripcion = evaluarHabilitacionInscripciones(campeonato);
+    const permisoCongresillo = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+    if (!estadoInscripcion.habilitado && !permisoCongresillo.puedeEditar) {
+      return {
+        exito: false,
+        mensaje: permisoCongresillo.enCongresillo
+          ? `${permisoCongresillo.titulo}: ${permisoCongresillo.motivo}`
+          : `${estadoInscripcion.titulo}: ${estadoInscripcion.motivo}`,
+      };
+    }
+
+    const clubIdEfectivo =
+      usuarioActual.rol === 'INSTRUCTOR' && usuarioActual.clubId
+        ? usuarioActual.clubId
+        : datos.clubId;
+
+    const modalidad: Modalidad = datos.modalidad || 'KYORUGUI';
+    const fechaNacimientoEfectiva =
+      datos.fechaNacimiento ||
+      (typeof datos.edad === 'number' && datos.edad > 0
+        ? estimarFechaNacimientoPorEdad(datos.edad, campeonato.fecha)
+        : '');
+
     const clasificacion = clasificarCompetidor({
-      fechaNacimiento: datos.fechaNacimiento,
+      fechaNacimiento: fechaNacimientoEfectiva,
+      edad: datos.edad,
       pesoKg: datos.pesoDeclaradoKg,
       gradoCinturon: datos.gradoCinturon,
       genero: datos.genero,
-      modalidad: 'KYORUGUI',
+      modalidad,
       fechaEvento: campeonato.fecha,
     });
 
@@ -948,14 +1234,23 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     }
 
     const nuevoId = `ATL_${Date.now()}`;
+    const nombreCompleto = datos.nombre.trim();
+    const apellidosCompletos = datos.apellidos.trim();
+    const emailFinal = (datos.email || '').trim().toLowerCase() || generarEmailAutomatico(nombreCompleto, apellidosCompletos, nuevoId);
+
     const nuevoCompetidor: Competidor = {
       id: nuevoId,
-      clubId: datos.clubId,
-      nombre: datos.nombre,
-      apellidos: datos.apellidos,
-      ci: datos.ci,
-      email: datos.email.trim().toLowerCase(),
-      fechaNacimiento: datos.fechaNacimiento,
+      clubId: clubIdEfectivo,
+      nombre: nombreCompleto,
+      primerNombre: datos.primerNombre?.trim() || undefined,
+      segundoNombre: datos.segundoNombre?.trim() || undefined,
+      apellidos: apellidosCompletos,
+      apellidoPaterno: datos.apellidoPaterno?.trim() || undefined,
+      apellidoMaterno: datos.apellidoMaterno?.trim() || undefined,
+      ci: (datos.ci || '').trim() || 'S/N',
+      email: emailFinal,
+      fechaNacimiento: fechaNacimientoEfectiva,
+      edad: clasificacion.edadCalculada,
       genero: datos.genero,
       gradoCinturon: datos.gradoCinturon,
       categoriaGrado: clasificacion.categoriaGrado,
@@ -966,8 +1261,11 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       id: `INSC_${nuevoId}`,
       competidorId: nuevoId,
       campeonatoId: campeonato.id,
-      clubId: datos.clubId,
-      categoriaId: clasificacion.rangoEdad + '_' + (clasificacion.divisionPeso || 'LIBRE'),
+      clubId: clubIdEfectivo,
+      categoriaId:
+        modalidad === 'POOMSAE'
+          ? `POOMSAE_${clasificacion.rangoEdad}`
+          : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`,
       pesoDeclarado: datos.pesoDeclaradoKg,
       estado: 'PENDIENTE',
       fechaRegistro: new Date().toISOString().split('T')[0],
@@ -980,6 +1278,141 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     return { 
       exito: true, 
       mensaje: `Competidor clasificado con éxito en: ${clasificacion.descripcionCategoria}` 
+    };
+  };
+
+  // Registro masivo desde Excel para Entrenadores / Presidente
+  const agregarCompetidoresMasivo = (lista: DatosInscripcionCompetidor[]) => {
+    if (usuarioActual.rol !== 'PRESIDENTE' && usuarioActual.rol !== 'INSTRUCTOR') {
+      return {
+        exito: false,
+        registrados: 0,
+        omitidos: lista.length,
+        errores: ['Acceso Denegado: Solo el Instructor del club o el Presidente pueden inscribir atletas.'],
+        mensaje: 'Acceso Denegado: Solo el Instructor del club o el Presidente pueden inscribir atletas.',
+      };
+    }
+
+    const estadoInscripcion = evaluarHabilitacionInscripciones(campeonato);
+    const permisoCongresillo = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+    if (!estadoInscripcion.habilitado && !permisoCongresillo.puedeEditar) {
+      const msg = permisoCongresillo.enCongresillo
+        ? `${permisoCongresillo.titulo}: ${permisoCongresillo.motivo}`
+        : `${estadoInscripcion.titulo}: ${estadoInscripcion.motivo}`;
+      return {
+        exito: false,
+        registrados: 0,
+        omitidos: lista.length,
+        errores: [msg],
+        mensaje: msg,
+      };
+    }
+
+    if (!lista.length) {
+      return {
+        exito: false,
+        registrados: 0,
+        omitidos: 0,
+        errores: ['No hay atletas válidos seleccionados para importar.'],
+        mensaje: 'No hay atletas válidos seleccionados para importar.',
+      };
+    }
+
+    const baseTs = Date.now();
+    const hoy = new Date().toISOString().split('T')[0];
+    const nuevosCompetidores: Competidor[] = [];
+    const nuevasInscripciones: Inscripcion[] = [];
+    const errores: string[] = [];
+
+    lista.forEach((datos, idx) => {
+      const clubIdEfectivo =
+        usuarioActual.rol === 'INSTRUCTOR' && usuarioActual.clubId
+          ? usuarioActual.clubId
+          : datos.clubId;
+
+      const modalidad: Modalidad = datos.modalidad || 'KYORUGUI';
+      const fechaNacimientoEfectiva =
+        datos.fechaNacimiento ||
+        (typeof datos.edad === 'number' && datos.edad > 0
+          ? estimarFechaNacimientoPorEdad(datos.edad, campeonato.fecha)
+          : '');
+
+      const clasificacion = clasificarCompetidor({
+        fechaNacimiento: fechaNacimientoEfectiva,
+        edad: datos.edad,
+        pesoKg: datos.pesoDeclaradoKg,
+        gradoCinturon: datos.gradoCinturon,
+        genero: datos.genero,
+        modalidad,
+        fechaEvento: campeonato.fecha,
+      });
+
+      if (!clasificacion.valido) {
+        errores.push(
+          `${datos.nombre} ${datos.apellidos}: ${clasificacion.observaciones.join(', ')}`
+        );
+        return;
+      }
+
+      const nuevoId = `ATL_${baseTs}_${idx + 1}`;
+      const nombreCompleto = datos.nombre.trim();
+      const apellidosCompletos = datos.apellidos.trim();
+      const emailFinal =
+        (datos.email || '').trim().toLowerCase() ||
+        generarEmailAutomatico(nombreCompleto, apellidosCompletos, `${idx + 1}`);
+
+      nuevosCompetidores.push({
+        id: nuevoId,
+        clubId: clubIdEfectivo,
+        nombre: nombreCompleto,
+        primerNombre: datos.primerNombre?.trim() || undefined,
+        segundoNombre: datos.segundoNombre?.trim() || undefined,
+        apellidos: apellidosCompletos,
+        apellidoPaterno: datos.apellidoPaterno?.trim() || undefined,
+        apellidoMaterno: datos.apellidoMaterno?.trim() || undefined,
+        ci: (datos.ci || '').trim() || 'S/N',
+        email: emailFinal,
+        fechaNacimiento: fechaNacimientoEfectiva,
+        edad: clasificacion.edadCalculada,
+        genero: datos.genero,
+        gradoCinturon: datos.gradoCinturon,
+        categoriaGrado: clasificacion.categoriaGrado,
+        pesoDeclaradoKg: datos.pesoDeclaradoKg,
+      });
+
+      nuevasInscripciones.push({
+        id: `INSC_${nuevoId}`,
+        competidorId: nuevoId,
+        campeonatoId: campeonato.id,
+        clubId: clubIdEfectivo,
+        categoriaId:
+          modalidad === 'POOMSAE'
+            ? `POOMSAE_${clasificacion.rangoEdad}`
+            : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`,
+        pesoDeclarado: datos.pesoDeclaradoKg,
+        estado: 'PENDIENTE',
+        fechaRegistro: hoy,
+        observaciones: `Carga masiva Excel • ${clasificacion.descripcionCategoria}`,
+      });
+    });
+
+    if (nuevosCompetidores.length > 0) {
+      setCompetidores(prev => [...prev, ...nuevosCompetidores]);
+      setInscripciones(prev => [...prev, ...nuevasInscripciones]);
+    }
+
+    const registrados = nuevosCompetidores.length;
+    const omitidos = errores.length;
+
+    return {
+      exito: registrados > 0,
+      registrados,
+      omitidos,
+      errores,
+      mensaje:
+        registrados > 0
+          ? `Se registraron ${registrados} competidor${registrados === 1 ? '' : 'es'} con asignación automática de categoría${omitidos > 0 ? ` (${omitidos} omitidos por validación)` : ''}.`
+          : `No se pudo registrar ningún competidor. ${errores[0] || ''}`,
     };
   };
 
@@ -1026,52 +1459,200 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   };
 
   // Solo ASISTENTE_TECNICO_INSPECCION o PRESIDENTE pueden registrar pesaje
-  const registrarPesaje = (inscripcionId: string, pesoOficialKg: number, observaciones?: string) => {
+  const registrarPesaje = (
+    inscripcionId: string,
+    pesoOficialKg: number,
+    observaciones?: string
+  ): ResultadoPesaje => {
+    const intentosMax = Math.max(1, campeonato.intentosPesajeMax ?? 2);
+    const resultadoErrorBase = (mensaje: string): ResultadoPesaje => ({
+      exito: false,
+      aprobado: false,
+      estadoPeso: 'CONFORME',
+      diferenciaKg: 0,
+      pesoMinKg: 0,
+      pesoMaxKg: 0,
+      tieneLimitePeso: false,
+      esHeavy: false,
+      etiquetaDivision: '',
+      rangoTexto: '',
+      intentosUsados: 0,
+      intentosMax,
+      intentosRestantes: intentosMax,
+      descalificado: false,
+      mensaje,
+    });
+
     if (usuarioActual.rol !== 'ASISTENTE_TECNICO_INSPECCION' && usuarioActual.rol !== 'PRESIDENTE') {
-      alert('Acceso Denegado: Solo el Asistente Técnico de Inspección/Pesaje puede validar pesos en báscula.');
-      return false;
+      const msg = 'Acceso Denegado: Solo el Asistente Técnico de Inspección/Pesaje puede validar pesos en báscula.';
+      alert(msg);
+      return resultadoErrorBase(msg);
     }
 
     const inscripcion = inscripciones.find(i => i.id === inscripcionId);
-    if (!inscripcion) return false;
+    if (!inscripcion) return resultadoErrorBase('Inscripción no encontrada.');
 
     const atleta = competidores.find(c => c.id === inscripcion.competidorId);
-    if (!atleta) return false;
+    if (!atleta) return resultadoErrorBase('Competidor no encontrado.');
 
-    const clasificacion = clasificarCompetidor({
+    if (!Number.isFinite(pesoOficialKg) || pesoOficialKg <= 0) {
+      return resultadoErrorBase('Ingrese un peso válido mayor a 0 kg.');
+    }
+
+    const rangoInicial = obtenerRangoPesoInicial({
+      categoriaId: inscripcion.categoriaId,
+      pesoDeclaradoKg: inscripcion.pesoDeclarado || atleta.pesoDeclaradoKg,
       fechaNacimiento: atleta.fechaNacimiento,
-      pesoKg: pesoOficialKg,
-      gradoCinturon: atleta.gradoCinturon,
+      edad: atleta.edad,
       genero: atleta.genero,
-      modalidad: 'KYORUGUI',
+      gradoCinturon: atleta.gradoCinturon,
       fechaEvento: campeonato.fecha,
+      categorias,
     });
 
-    const aprobado = clasificacion.valido;
+    const pesajePrevio = pesajes[inscripcionId];
+    const intentosPrevios = pesajePrevio?.intentosRealizados ?? 0;
+    const historialPrevio = pesajePrevio?.historialIntentos ?? [];
+
+    // Verificar si ya agotó todos los intentos permitidos sin aprobar
+    if (!pesajePrevio?.pesajeAprobado && intentosPrevios >= intentosMax) {
+      const estadoPrevio = pesajePrevio?.estadoPeso ?? 'SOBRA_PESO';
+      const difPrevia = pesajePrevio?.diferenciaPesoKg ?? 0;
+      return {
+        exito: false,
+        aprobado: false,
+        estadoPeso: estadoPrevio,
+        diferenciaKg: difPrevia,
+        pesoMinKg: rangoInicial.pesoMinKg,
+        pesoMaxKg: rangoInicial.pesoMaxKg,
+        tieneLimitePeso: rangoInicial.tieneLimitePeso,
+        esHeavy: rangoInicial.esHeavy,
+        etiquetaDivision: rangoInicial.etiquetaDivision,
+        rangoTexto: rangoInicial.rangoTexto,
+        intentosUsados: intentosPrevios,
+        intentosMax,
+        intentosRestantes: 0,
+        descalificado: true,
+        mensaje: `Intentos agotados (${intentosPrevios}/${intentosMax}): el competidor ya alcanzó el límite de intentos de pesaje configurado para este campeonato.`,
+      };
+    }
+
+    const evaluacion = evaluarPesoEnRangoInicial(pesoOficialKg, rangoInicial);
+    const aprobado = evaluacion.aprobado;
+    const intentosUsados = intentosPrevios + 1;
+    const intentosRestantes = Math.max(0, intentosMax - intentosUsados);
+    const descalificado = !aprobado && intentosRestantes === 0;
+    const horaActual = new Date().toLocaleTimeString();
+
+    const nuevoIntento: IntentoPesaje = {
+      numero: intentosUsados,
+      pesoKg: Math.round(pesoOficialKg * 100) / 100,
+      resultado: evaluacion.estadoPeso,
+      diferenciaKg: evaluacion.diferenciaKg,
+      fechaHora: horaActual,
+      observaciones: observaciones?.trim() || undefined,
+    };
+
+    const obsAuto = aprobado
+      ? `Pesaje conforme (Intento ${intentosUsados}/${intentosMax})`
+      : evaluacion.estadoPeso === 'FALTA_PESO'
+        ? `Le falta ${evaluacion.diferenciaKg.toFixed(2)} kg (Intento ${intentosUsados}/${intentosMax})`
+        : `Le sobra ${evaluacion.diferenciaKg.toFixed(2)} kg (Intento ${intentosUsados}/${intentosMax})`;
+
+    const obsFinal = observaciones?.trim() ? `${obsAuto} — ${observaciones.trim()}` : obsAuto;
 
     setPesajes(prev => ({
       ...prev,
       [inscripcionId]: {
         id: `PES_${inscripcionId}`,
         inscripcionId,
-        pesoOficialKg,
+        pesoOficialKg: Math.round(pesoOficialKg * 100) / 100,
         pesajeAprobado: aprobado,
         carnetIdentidadVerificado: true,
         certificadoGradoVerificado: true,
         cartaDeslindeFirmada: true,
         habilitado: aprobado,
-        observaciones: aprobado ? 'Pesaje conforme' : `Exceso de peso (${observaciones || ''})`,
-        fechaPesaje: new Date().toLocaleTimeString(),
+        observaciones: obsFinal,
+        fechaPesaje: horaActual,
+        intentosRealizados: intentosUsados,
+        historialIntentos: [...historialPrevio, nuevoIntento],
+        estadoPeso: evaluacion.estadoPeso,
+        diferenciaPesoKg: evaluacion.diferenciaKg,
+        descalificadoPorPesaje: descalificado,
       }
     }));
 
     if (aprobado) {
       setInscripciones(prev => prev.map(i => i.id === inscripcionId ? { ...i, estado: 'APROBADA' } : i));
+    } else if (descalificado) {
+      setInscripciones(prev => prev.map(i => i.id === inscripcionId ? { ...i, estado: 'RECHAZADA' } : i));
     } else {
       setInscripciones(prev => prev.map(i => i.id === inscripcionId ? { ...i, estado: 'OBSERVADA' } : i));
     }
 
-    return aprobado;
+    let mensaje = '';
+    if (aprobado) {
+      mensaje = `¡Pesaje validado (Intento ${intentosUsados}/${intentosMax})! Peso oficial ${pesoOficialKg.toFixed(2)} kg dentro del rango inicial (${rangoInicial.rangoTexto}). Atleta habilitado oficialmente para la competencia.`;
+    } else if (evaluacion.estadoPeso === 'FALTA_PESO') {
+      const sufijo =
+        intentosRestantes > 0
+          ? `Intento ${intentosUsados} de ${intentosMax} (${intentosRestantes} intento${intentosRestantes === 1 ? '' : 's'} restante${intentosRestantes === 1 ? '' : 's'}).`
+          : `Intentos agotados (${intentosUsados}/${intentosMax}): atleta no habilitado en esta división.`;
+      mensaje = `Peso por debajo del rango inicial (${rangoInicial.rangoTexto}): le falta ${evaluacion.diferenciaKg.toFixed(2)} kg para alcanzar el mínimo de ${rangoInicial.pesoMinKg.toFixed(2)} kg. ${sufijo}`;
+    } else {
+      const sufijo =
+        intentosRestantes > 0
+          ? `Intento ${intentosUsados} de ${intentosMax} (${intentosRestantes} intento${intentosRestantes === 1 ? '' : 's'} restante${intentosRestantes === 1 ? '' : 's'}).`
+          : `Intentos agotados (${intentosUsados}/${intentosMax}): atleta no habilitado en esta división.`;
+      mensaje = `Peso por encima del rango inicial (${rangoInicial.rangoTexto}): le sobra ${evaluacion.diferenciaKg.toFixed(2)} kg respecto al máximo de ${rangoInicial.pesoMaxKg.toFixed(2)} kg. ${sufijo}`;
+    }
+
+    return {
+      exito: true,
+      aprobado,
+      estadoPeso: evaluacion.estadoPeso,
+      diferenciaKg: evaluacion.diferenciaKg,
+      pesoMinKg: rangoInicial.pesoMinKg,
+      pesoMaxKg: rangoInicial.pesoMaxKg,
+      tieneLimitePeso: rangoInicial.tieneLimitePeso,
+      esHeavy: rangoInicial.esHeavy,
+      etiquetaDivision: rangoInicial.etiquetaDivision,
+      rangoTexto: rangoInicial.rangoTexto,
+      intentosUsados,
+      intentosMax,
+      intentosRestantes,
+      descalificado,
+      mensaje,
+    };
+  };
+
+  // Reiniciar contador de intentos de pesaje (solo Administrador / Presidente)
+  const reiniciarIntentosPesaje = (inscripcionId: string) => {
+    if (usuarioActual.rol !== 'PRESIDENTE') {
+      return {
+        exito: false,
+        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede reiniciar los intentos de pesaje.',
+      };
+    }
+
+    const inscripcion = inscripciones.find(i => i.id === inscripcionId);
+    if (!inscripcion) {
+      return { exito: false, mensaje: 'Inscripción no encontrada.' };
+    }
+
+    setPesajes(prev => {
+      const copia = { ...prev };
+      delete copia[inscripcionId];
+      return copia;
+    });
+    setInscripciones(prev =>
+      prev.map(i => (i.id === inscripcionId ? { ...i, estado: 'PENDIENTE' } : i))
+    );
+
+    return {
+      exito: true,
+      mensaje: 'Intentos de pesaje reiniciados. El competidor puede realizar un nuevo pesaje en báscula.',
+    };
   };
 
   // Solo ASISTENTE_TECNICO_INSPECCION o PRESIDENTE pueden registrar inspección
@@ -1235,6 +1816,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       cambiarFaseCampeonato,
       actualizarAsignacionesAreas,
       corregirPesoInscripcion,
+      editarInscripcionAtleta,
+      eliminarInscripcionAtleta,
       agregarMunicipio,
       eliminarMunicipio,
       agregarCategoria,
@@ -1247,8 +1830,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       actualizarRolUsuario,
       toggleEstadoUsuario,
       agregarCompetidorEInscribir,
+      agregarCompetidoresMasivo,
       generarLlavesParaCategoria,
       registrarPesaje,
+      reiniciarIntentosPesaje,
       registrarInspeccion,
       actualizarPuntosCombate,
       cambiarEstadoCombate,

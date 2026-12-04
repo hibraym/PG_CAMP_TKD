@@ -332,8 +332,13 @@ export const Navbar: React.FC = () => {
                 onClick={() => setVistaActiva('reportes')}
                 className="flex items-center space-x-2.5 sm:space-x-3 group min-w-0"
               >
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-600 to-teal-500 flex items-center justify-center font-black text-base sm:text-lg shadow-md shadow-indigo-950/50 flex-shrink-0">
-                  TKD
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-slate-200/90 p-0.5 flex items-center justify-center shadow-md shadow-indigo-950/50 overflow-hidden flex-shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/logos/adtkdlp-lapaz.jpg"
+                    alt="Asociación Departamental de Tae Kwon Do La Paz"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center space-x-1.5 sm:space-x-2">
@@ -642,8 +647,13 @@ export const Navbar: React.FC = () => {
           {/* Cabecera del Cajón Lateral */}
           <div className="px-4 py-4 border-b border-slate-800/90 flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950/40">
             <div className="flex items-center space-x-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-600 to-teal-500 flex items-center justify-center font-black text-base text-white shadow">
-                TKD
+              <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/90 p-0.5 flex items-center justify-center shadow overflow-hidden flex-shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logos/adtkdlp-lapaz.jpg"
+                  alt="Asociación Departamental de Tae Kwon Do La Paz"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
                 <span className="font-extrabold text-sm text-white block leading-tight">
@@ -894,7 +904,11 @@ export const Navbar: React.FC = () => {
               <span className="font-semibold truncate">{campeonato.nombre}</span>
             </div>
             <p className="text-[10px] text-slate-500 mt-1">
-              UDABOL 2026 • {campeonato.fecha} • {campeonato.numeroTatamis} Tatamis
+              UDABOL 2026 •{' '}
+              {campeonato.fechaFinEvento && campeonato.fechaFinEvento !== campeonato.fecha
+                ? `${campeonato.fecha} al ${campeonato.fechaFinEvento}`
+                : campeonato.fecha}{' '}
+              • {campeonato.numeroTatamis} Tatamis
             </p>
           </div>
         </aside>

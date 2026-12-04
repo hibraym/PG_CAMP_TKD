@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { Award, Clock, Trophy, FileBarChart2, ArrowRight } from 'lucide-react';
+import CronogramaTimeline from '@/components/ui/CronogramaTimeline';
 
 export const ReportesHubView: React.FC = () => {
   const { campeonato, rankingClubes, combates } = useChampionship();
@@ -56,18 +57,48 @@ export const ReportesHubView: React.FC = () => {
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       {/* Encabezado del Módulo Reportes */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/60 rounded-2xl p-6 shadow-xl">
-        <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-blue-950/80 border border-blue-600/40 text-blue-300 text-xs font-semibold mb-3">
-          <FileBarChart2 className="w-4 h-4 text-blue-400" />
-          <span>Centro de Consultas y Reportes Oficiales</span>
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/60 rounded-2xl p-6 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-blue-950/80 border border-blue-600/40 text-blue-300 text-xs font-semibold mb-3">
+            <FileBarChart2 className="w-4 h-4 text-blue-400" />
+            <span>Centro de Consultas y Reportes Oficiales</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-black text-white">Módulo de Reportes</h2>
+          <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
+            Accede en páginas independientes al <strong>Ranking de Clubes</strong>, los{' '}
+            <strong>Horarios de Competencia</strong> y las <strong>Llaves de Eliminación Directa</strong> de{' '}
+            {campeonato.nombre}.
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-black text-white">Módulo de Reportes</h2>
-        <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-          Accede en páginas independientes al <strong>Ranking de Clubes</strong>, los{' '}
-          <strong>Horarios de Competencia</strong> y las <strong>Llaves de Eliminación Directa</strong> de{' '}
-          {campeonato.nombre}.
-        </p>
+
+        <div className="flex-shrink-0">
+          <div className="w-20 h-20 rounded-2xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shadow-lg overflow-hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logos/adtkdlp-lapaz.jpg"
+              alt="Asociación Departamental de Tae Kwon Do La Paz"
+              className="w-full h-full object-contain"
+            />
+          </div>
+        </div>
       </div>
+
+      {/* Línea de tiempo del cronograma oficial del campeonato */}
+      <CronogramaTimeline
+        compact
+        titulo={`Línea de Tiempo del Cronograma • ${campeonato.nombre}`}
+        subtitulo="Fechas oficiales y estado actual del campeonato en tiempo real."
+        estado={campeonato.estado}
+        fechas={{
+          fechaConvocatoria: campeonato.fechaConvocatoria,
+          fechaInicioInscripcion: campeonato.fechaInicioInscripcion,
+          fechaFinInscripcion: campeonato.fechaFinInscripcion,
+          fechaCongresillo: campeonato.fechaCongresillo,
+          fechaPesaje: campeonato.fechaPesaje,
+          fecha: campeonato.fecha,
+          fechaFinEvento: campeonato.fechaFinEvento,
+        }}
+      />
 
       {/* Tarjetas de los 3 Submódulos */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

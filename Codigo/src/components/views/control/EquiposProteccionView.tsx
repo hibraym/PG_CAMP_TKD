@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
+import { agruparAtletasPorCategoria } from '@/lib/agruparPorCategoria';
 import {
   ShieldCheck,
   Search,
@@ -12,6 +13,7 @@ import {
 
 export const EquiposProteccionView: React.FC = () => {
   const {
+    campeonato,
     competidores,
     inscripciones,
     inspecciones,
@@ -96,16 +98,31 @@ export const EquiposProteccionView: React.FC = () => {
     );
   };
 
-  const listaFiltrada = inscripciones.filter((insc) => {
-    const at = competidores.find((c) => c.id === insc.competidorId);
-    if (!at) return false;
-    const query = terminoBusqueda.toLowerCase();
-    return (
-      at.nombre.toLowerCase().includes(query) ||
-      at.apellidos.toLowerCase().includes(query) ||
-      at.ci.toLowerCase().includes(query)
-    );
-  });
+  const listaFiltrada = useMemo(
+    () =>
+      inscripciones.filter((insc) => {
+        const at = competidores.find((c) => c.id === insc.competidorId);
+        if (!at) return false;
+        const query = terminoBusqueda.toLowerCase();
+        return (
+          at.nombre.toLowerCase().includes(query) ||
+          at.apellidos.toLowerCase().includes(query) ||
+          at.ci.toLowerCase().includes(query)
+        );
+      }),
+    [inscripciones, competidores, terminoBusqueda]
+  );
+
+  const gruposEquipos = useMemo(
+    () =>
+      agruparAtletasPorCategoria(
+        listaFiltrada,
+        (insc) => competidores.find((c) => c.id === insc.competidorId),
+        campeonato.fecha,
+        (insc) => insc
+      ),
+    [listaFiltrada, competidores, campeonato.fecha]
+  );
 
   const elementosEquipo = [
     { id: 'casco', label: 'Casco Protector WT', desc: 'Rojo o Azul según esquina', valor: casco, setter: setCasco },
@@ -166,51 +183,61 @@ export const EquiposProteccionView: React.FC = () => {
           <h3 className="text-sm font-bold text-white border-b border-slate-800 pb-2.5">
             Atletas para Inspección ({listaFiltrada.length})
           </h3>
-          <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-            {listaFiltrada.map((insc) => {
-              const at = competidores.find((c) => c.id === insc.competidorId);
-              if (!at) return null;
-              const cl = clubes.find((c) => c.id === at.clubId);
-              const ins = Object.values(inspecciones).find((x) => x.inscripcionId === insc.id);
-              const seleccionado = insc.id === (inscripcionActual?.id || '');
-
-              return (
-                <div
-                  key={insc.id}
-                  onClick={() => handleSeleccionarAtleta(insc.id)}
-                  className={`p-3 rounded-xl border cursor-pointer transition ${
-                    seleccionado
-                      ? 'bg-blue-950/60 border-blue-500 shadow-md'
-                      : 'bg-slate-950 border-slate-800 hover:bg-slate-800/40'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-xs text-white truncate">
-                      {at.nombre} {at.apellidos}
-                    </span>
-                    {ins ? (
-                      ins.conforme ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold border border-emerald-800 flex-shrink-0">
-                          CONFORME
-                        </span>
-                      ) : (
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-red-950 text-red-400 font-bold border border-red-800 flex-shrink-0">
-                          OBSERVADO
-                        </span>
-                      )
-                    ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold border border-slate-700 flex-shrink-0">
-                        SIN REVISAR
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
-                    <span className="truncate">{cl?.nombre}</span>
-                    <span className="font-mono text-slate-300">{insc.categoriaId.replace('_', ' ')}</span>
-                  </div>
+          <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+            {gruposEquipos.map((grupo) => (
+              <div key={grupo.clave} className="space-y-1.5">
+                <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/95 border border-slate-800 text-[10px]">
+                  <span className="font-bold text-amber-300 truncate">
+                    {grupo.titulo} • {grupo.genero === 'MASCULINO' ? 'Masc' : 'Fem'} • {grupo.categoriaGrado}
+                  </span>
+                  <span className="font-mono font-bold text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded flex-shrink-0">
+                    {grupo.items.length}
+                  </span>
                 </div>
-              );
-            })}
+                {grupo.items.map(({ item: insc, competidor: at }) => {
+                  const cl = clubes.find((c) => c.id === at.clubId);
+                  const ins = Object.values(inspecciones).find((x) => x.inscripcionId === insc.id);
+                  const seleccionado = insc.id === (inscripcionActual?.id || '');
+
+                  return (
+                    <div
+                      key={insc.id}
+                      onClick={() => handleSeleccionarAtleta(insc.id)}
+                      className={`p-3 rounded-xl border cursor-pointer transition ${
+                        seleccionado
+                          ? 'bg-blue-950/60 border-blue-500 shadow-md'
+                          : 'bg-slate-950 border-slate-800 hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs text-white truncate">
+                          {at.nombre} {at.apellidos}
+                        </span>
+                        {ins ? (
+                          ins.conforme ? (
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold border border-emerald-800 flex-shrink-0">
+                              CONFORME
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-red-950 text-red-400 font-bold border border-red-800 flex-shrink-0">
+                              OBSERVADO
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold border border-slate-700 flex-shrink-0">
+                            SIN REVISAR
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+                        <span className="truncate">{cl?.nombre}</span>
+                        <span className="font-mono text-slate-300">{at.pesoDeclaradoKg} kg</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 
