@@ -41,6 +41,8 @@ export const CoachView: React.FC = () => {
     competidores,
     inscripciones,
     campeonato,
+    campeonatosSincronizadosFirestore,
+    cantidadCampeonatosEnFirestore,
     usuarioActual,
     agregarCompetidorEInscribir,
     agregarCompetidoresMasivo,
@@ -267,6 +269,8 @@ export const CoachView: React.FC = () => {
         titulo={`Línea de Tiempo del Cronograma • ${campeonato.nombre}`}
         subtitulo="La inscripción de atletas solo está habilitada dentro del rango de inscripciones y antes del estado de Congresillo."
         estado={campeonato.estado}
+        sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
+        actualizadoEn={campeonato.actualizadoEn}
         fechas={{
           fechaConvocatoria: campeonato.fechaConvocatoria,
           fechaInicioInscripcion: campeonato.fechaInicioInscripcion,

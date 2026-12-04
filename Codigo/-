@@ -1,0 +1,78 @@
+{"users": [
+{
+  "localId": "07olw8goF8eTUJVPE8up4LwA8Ph1",
+  "email": "hibraym.orellana@gmail.com",
+  "emailVerified": true,
+  "displayName": "Hibraym Orellana",
+  "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocJNSTSUhNx8-KHb3S7q_x6ISUn4vjdd-GJLwsrhs7HaiZGzcyHF=s96-c",
+  "lastSignedInAt": "1796366559633",
+  "createdAt": "1796077659461",
+  "providerUserInfo": [
+    {
+      "providerId": "google.com",
+      "rawId": "109186220546472598957",
+      "email": "hibraym.orellana@gmail.com",
+      "displayName": "Hibraym Orellana",
+      "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocJNSTSUhNx8-KHb3S7q_x6ISUn4vjdd-GJLwsrhs7HaiZGzcyHF=s96-c"
+    }
+  ]
+},
+{
+  "localId": "P00lAzWL7Rc6rA96I6I8WHECxCe2",
+  "email": "hibraym.udabol@gmail.com",
+  "emailVerified": true,
+  "passwordHash": "J5Wb6iWg6yOJLI8Vuhauune8o0ix1fMBsYr1yYVeP4e6iuVvvbaMrH1kQ9HvVrkHYAAgHbPr9iuRRQi2riuF+A==",
+  "salt": "LeHd9fRqadmVmA==",
+  "displayName": "Hibraym Orellana",
+  "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocKxRaYWnkOsiqbmTiEU1fkpCNAQNqXdT5wOOiX-2Fn2giQUNw=s96-c",
+  "lastSignedInAt": "1796366108717",
+  "createdAt": "1796076028667",
+  "providerUserInfo": []
+},
+{
+  "localId": "aTwPLuaDVoMhhjsMTYsFyJIzPHu2",
+  "email": "edsonampuero_seeg@live.com",
+  "emailVerified": false,
+  "passwordHash": "tPEKDlsT4yjxrBelngmZeW2ZNh5pFIhp89Sqwu7m+FY9YsDnhhAdw/cXBHCZ9gK8Br1Xa9XFYLr/AAAKznmbHQ==",
+  "salt": "tNs3F/hC1W662Q==",
+  "lastSignedInAt": "1796132325483",
+  "createdAt": "1796131865722",
+  "disabled": false,
+  "providerUserInfo": []
+},
+{
+  "localId": "fagY5bLe8lhlawNbP3Gw8mOmgSv1",
+  "email": "orellana.hibraym@gmail.com",
+  "emailVerified": true,
+  "displayName": "Hibraym Orellana (Phiko)",
+  "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocIyRI09GQL_YWmatnx47oAoakxGtOsnznmw0y6UfUaSVMK0DzIL=s96-c",
+  "lastSignedInAt": "1796371323096",
+  "createdAt": "1796075980590",
+  "providerUserInfo": [
+    {
+      "providerId": "google.com",
+      "rawId": "101262093922195831326",
+      "email": "orellana.hibraym@gmail.com",
+      "displayName": "Hibraym Orellana (Phiko)",
+      "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocIyRI09GQL_YWmatnx47oAoakxGtOsnznmw0y6UfUaSVMK0DzIL=s96-c"
+    }
+  ]
+},
+{
+  "localId": "nUkYUsQum5OP5H9KdmaSImcKWpC2",
+  "email": "lizmamanicondori49@gmail.com",
+  "emailVerified": true,
+  "displayName": "Liz Mamani Condori",
+  "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocJVqYLU7IoDX20lW90EgMbtv7EUSexjtyR64b26DQ3JiphHXw=s96-c",
+  "lastSignedInAt": "1796164911053",
+  "createdAt": "1796164911053",
+  "providerUserInfo": [
+    {
+      "providerId": "google.com",
+      "rawId": "109708640766795007530",
+      "email": "lizmamanicondori49@gmail.com",
+      "displayName": "Liz Mamani Condori",
+      "photoUrl": "https://lh3.googleusercontent.com/a/ACg8ocJVqYLU7IoDX20lW90EgMbtv7EUSexjtyR64b26DQ3JiphHXw=s96-c"
+    }
+  ]
+}]}

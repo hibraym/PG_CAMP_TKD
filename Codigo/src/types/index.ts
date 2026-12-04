@@ -94,6 +94,24 @@ export interface ConfiguracionAsignaciones {
   inspectorPorArea: Record<number, string>;   // areaId -> usuarioId si modoInspeccion === 'POR_AREA'
 }
 
+export type EstadoNodoLineaTiempo = 'completado' | 'activo' | 'pendiente';
+
+export interface HitoLineaTiempo {
+  id: string;
+  titulo: string;
+  fecha: string;
+  estadoAsociado: Campeonato['estado'];
+  estadoNodo: EstadoNodoLineaTiempo;
+}
+
+export interface LineaTiempoCampeonato {
+  estadoActual: Campeonato['estado'];
+  faseActual: FaseCampeonato;
+  porcentajeAvance: number;
+  hitos: HitoLineaTiempo[];
+  actualizadoEn: string;
+}
+
 export interface Campeonato {
   id: string;
   nombre: string;
@@ -110,6 +128,9 @@ export interface Campeonato {
   intentosPesajeMax: number; // Número máximo de intentos de pesaje permitidos en báscula
   faseActual?: FaseCampeonato;
   asignaciones?: ConfiguracionAsignaciones;
+  lineaTiempo?: LineaTiempoCampeonato;
+  creadoEn?: string;
+  actualizadoEn?: string;
 }
 
 export interface CategoriaCompetencia {

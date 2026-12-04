@@ -14,6 +14,7 @@ import {
   Clock,
   AlertTriangle,
   CalendarRange,
+  Database,
 } from 'lucide-react';
 
 export interface CronogramaFechas {
@@ -33,6 +34,8 @@ interface CronogramaTimelineProps {
   fechas: CronogramaFechas;
   onSelectEstado?: (nuevoEstado: Campeonato['estado']) => void;
   compact?: boolean;
+  sincronizadoFirestore?: boolean;
+  actualizadoEn?: string;
 }
 
 interface HitoDefinicion {
@@ -195,6 +198,8 @@ export default function CronogramaTimeline({
   fechas,
   onSelectEstado,
   compact = false,
+  sincronizadoFirestore = false,
+  actualizadoEn,
 }: CronogramaTimelineProps) {
   const hoyIso = useMemo(() => obtenerHoyIso(), []);
 
@@ -318,6 +323,19 @@ export default function CronogramaTimeline({
               <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
               <span>{ETIQUETA_ESTADO[estado]}</span>
             </span>
+            {sincronizadoFirestore && (
+              <span
+                title={
+                  actualizadoEn
+                    ? `Sincronizado en Cloud Firestore (${new Date(actualizadoEn).toLocaleString('es-BO')})`
+                    : 'Sincronizado en tiempo real con Cloud Firestore'
+                }
+                className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full border bg-emerald-950/70 text-emerald-300 border-emerald-700/60 text-[10px] font-bold"
+              >
+                <Database className="w-2.5 h-2.5" />
+                <span>En línea • Firestore</span>
+              </span>
+            )}
           </div>
           <p className="text-[11px] text-slate-400 mt-1">
             {subtitulo ||

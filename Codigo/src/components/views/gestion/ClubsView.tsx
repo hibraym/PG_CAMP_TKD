@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
+import { Club } from '@/types';
 import {
   Building2,
   Mail,
@@ -11,11 +12,24 @@ import {
   AlertCircle,
   Search,
   Power,
+  Pencil,
+  Trash2,
+  Save,
+  X,
 } from 'lucide-react';
 
 export const ClubsView: React.FC = () => {
-  const { clubes, municipios, agregarClub, toggleEstadoClub } = useChampionship();
+  const {
+    clubes,
+    municipios,
+    competidores,
+    agregarClub,
+    editarClub,
+    eliminarClub,
+    toggleEstadoClub,
+  } = useChampionship();
 
+  const [editandoClubId, setEditandoClubId] = useState<string | null>(null);
   const [nombreClub, setNombreClub] = useState('');
   const [municipioClub, setMunicipioClub] = useState(
     municipios[0]?.municipio || 'Nuestra Señora de La Paz'
@@ -26,7 +40,26 @@ export const ClubsView: React.FC = () => {
   const [busqueda, setBusqueda] = useState('');
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
-  const handleRegistrarClub = (e: React.FormEvent) => {
+  const cancelarEdicion = () => {
+    setEditandoClubId(null);
+    setNombreClub('');
+    setMunicipioClub(municipios[0]?.municipio || 'Nuestra Señora de La Paz');
+    setEntrenadorNombre('');
+    setEntrenadorEmail('');
+    setTelefonoClub('');
+  };
+
+  const iniciarEdicion = (club: Club) => {
+    setMensaje(null);
+    setEditandoClubId(club.id);
+    setNombreClub(club.nombre);
+    setMunicipioClub(club.municipioId);
+    setEntrenadorNombre(club.entrenadorNombre);
+    setEntrenadorEmail(club.email);
+    setTelefonoClub(club.telefonoContacto === 'S/N' ? '' : club.telefonoContacto);
+  };
+
+  const handleSubmitClub = (e: React.FormEvent) => {
     e.preventDefault();
     setMensaje(null);
 
@@ -35,6 +68,21 @@ export const ClubsView: React.FC = () => {
         tipo: 'error',
         texto: 'Por favor complete todos los datos obligatorios del club y su entrenador.',
       });
+      return;
+    }
+
+    if (editandoClubId) {
+      const res = editarClub(editandoClubId, {
+        nombre: nombreClub,
+        municipioId: municipioClub,
+        entrenadorNombre,
+        email: entrenadorEmail,
+        telefonoContacto: telefonoClub || 'S/N',
+      });
+      setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+      if (res.exito) {
+        cancelarEdicion();
+      }
       return;
     }
 
@@ -55,6 +103,34 @@ export const ClubsView: React.FC = () => {
     }
   };
 
+  const handleEliminarClub = (club: Club) => {
+    setMensaje(null);
+    const atletasEnClub = competidores.filter((c) => c.clubId === club.id).length;
+    const avisoAtletas =
+      atletasEnClub > 0
+        ? ` Este club tiene ${atletasEnClub} atleta(s) registrado(s).`
+        : '';
+    const confirmado = window.confirm(
+      `¿Confirmas eliminar el club "${club.nombre}"?${avisoAtletas}`
+    );
+    if (!confirmado) return;
+
+    const res = eliminarClub(club.id);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    if (res.exito && editandoClubId === club.id) {
+      cancelarEdicion();
+    }
+  };
+
+  const municipiosOpciones = municipios.some(
+    (m) => m.municipio.toLowerCase() === municipioClub.toLowerCase()
+  )
+    ? municipios
+    : [
+        ...municipios,
+        { id: 'TMP_MUN', nombre: municipioClub, municipio: municipioClub },
+      ];
+
   const clubesFiltrados = clubes.filter(
     (c) =>
       c.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -74,7 +150,7 @@ export const ClubsView: React.FC = () => {
             <span>Administración de Clubes / Dojangs Afiliados</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Afilia clubes a sus municipios y vincula el correo de Google del entrenador para habilitar su acceso.
+            Afilia, edita y elimina clubes de sus municipios y vincula el correo de Google de su entrenador.
           </p>
         </div>
 
@@ -102,18 +178,42 @@ export const ClubsView: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-          <div className="border-b border-slate-800 pb-3">
-            <h3 className="text-base font-bold text-white flex items-center space-x-2">
-              <Building2 className="w-4 h-4 text-cyan-400" />
-              <span>Registrar Nuevo Club Oficial</span>
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              El entrenador podrá ingresar inmediatamente con su cuenta de Google.
-            </p>
+        <div
+          className={`lg:col-span-5 bg-slate-900 border rounded-2xl p-5 shadow-xl space-y-4 ${
+            editandoClubId ? 'border-amber-500/70 ring-1 ring-amber-500/30' : 'border-slate-800'
+          }`}
+        >
+          <div className="border-b border-slate-800 pb-3 flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center space-x-2">
+                {editandoClubId ? (
+                  <Pencil className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Building2 className="w-4 h-4 text-cyan-400" />
+                )}
+                <span>
+                  {editandoClubId ? 'Editar Club Oficial' : 'Registrar Nuevo Club Oficial'}
+                </span>
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {editandoClubId
+                  ? 'Al guardar, también se sincroniza el nombre y correo del entrenador vinculado.'
+                  : 'El entrenador podrá ingresar inmediatamente con su cuenta de Google.'}
+              </p>
+            </div>
+            {editandoClubId && (
+              <button
+                type="button"
+                onClick={cancelarEdicion}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                title="Cancelar edición"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
-          <form onSubmit={handleRegistrarClub} className="space-y-3 text-xs">
+          <form onSubmit={handleSubmitClub} className="space-y-3 text-xs">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">Nombre del Club / Dojang:</label>
               <input
@@ -135,7 +235,7 @@ export const ClubsView: React.FC = () => {
                 onChange={(e) => setMunicipioClub(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-medium"
               >
-                {municipios.map((m) => (
+                {municipiosOpciones.map((m) => (
                   <option key={m.id} value={m.municipio}>
                     {m.municipio}
                   </option>
@@ -190,13 +290,32 @@ export const ClubsView: React.FC = () => {
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2"
-            >
-              <Building2 className="w-4 h-4" />
-              <span>Registrar Club &amp; Habilitar Entrenador</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {editandoClubId && (
+                <button
+                  type="button"
+                  onClick={cancelarEdicion}
+                  className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl transition"
+                >
+                  Cancelar
+                </button>
+              )}
+              <button
+                type="submit"
+                className={`flex-1 py-2.5 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2 ${
+                  editandoClubId
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-blue-600 hover:bg-blue-500'
+                }`}
+              >
+                {editandoClubId ? <Save className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
+                <span>
+                  {editandoClubId
+                    ? 'Guardar Cambios del Club'
+                    : 'Registrar Club & Habilitar Entrenador'}
+                </span>
+              </button>
+            </div>
           </form>
         </div>
 
@@ -218,68 +337,99 @@ export const ClubsView: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-            {clubesFiltrados.map((club) => (
-              <div
-                key={club.id}
-                className="bg-slate-950 border border-slate-800 hover:border-slate-700 p-3.5 rounded-xl transition space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <strong className="text-sm font-black text-white block">{club.nombre}</strong>
-                    <span className="text-xs text-slate-400 flex items-center space-x-1.5 mt-0.5">
-                      <MapPin className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
-                      <span>
-                        Municipio: <strong className="text-slate-300">{club.municipioId}</strong>
+            {clubesFiltrados.map((club) => {
+              const enEdicion = editandoClubId === club.id;
+              return (
+                <div
+                  key={club.id}
+                  className={`bg-slate-950 border p-3.5 rounded-xl transition space-y-2 ${
+                    enEdicion
+                      ? 'border-amber-500/70 bg-amber-950/15'
+                      : 'border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <strong className="text-sm font-black text-white block">{club.nombre}</strong>
+                      <span className="text-xs text-slate-400 flex items-center space-x-1.5 mt-0.5">
+                        <MapPin className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
+                        <span>
+                          Municipio: <strong className="text-slate-300">{club.municipioId}</strong>
+                        </span>
                       </span>
-                    </span>
+                    </div>
+                    <div className="flex items-center space-x-1.5 flex-shrink-0">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                          club.activo
+                            ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                            : 'bg-slate-800 text-slate-400 border-slate-700'
+                        }`}
+                      >
+                        {club.activo ? 'Activo' : 'Inactivo'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => iniciarEdicion(club)}
+                        title="Editar club"
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-400 hover:border-amber-700 transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = toggleEstadoClub(club.id);
+                          setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+                        }}
+                        title={club.activo ? 'Desactivar club' : 'Activar club'}
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-cyan-400 transition"
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarClub(club)}
+                        title="Eliminar club"
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-red-400 hover:border-red-800 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center space-x-2">
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
-                        club.activo
-                          ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
-                          : 'bg-slate-800 text-slate-400 border-slate-700'
-                      }`}
-                    >
-                      {club.activo ? 'Activo' : 'Inactivo'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleEstadoClub(club.id)}
-                      title={club.activo ? 'Desactivar club' : 'Activar club'}
-                      className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-amber-400 transition"
-                    >
-                      <Power className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
 
-                <div className="pt-2 border-t border-slate-900 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-300">
-                  <div>
-                    <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                      Entrenador Titular:
-                    </span>
-                    <strong className="text-slate-200">{club.entrenadorNombre}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                      Email Google:
-                    </span>
-                    <span className="text-amber-400 font-mono text-[11px] truncate block">
-                      {club.email}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                      Teléfono:
-                    </span>
-                    <span className="text-slate-300 font-mono text-[11px]">
-                      {club.telefonoContacto}
-                    </span>
+                  <div className="pt-2 border-t border-slate-900 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-300">
+                    <div>
+                      <span className="text-[10px] text-slate-500 uppercase block font-semibold">
+                        Entrenador Titular:
+                      </span>
+                      <strong className="text-slate-200">{club.entrenadorNombre}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 uppercase block font-semibold">
+                        Email Google:
+                      </span>
+                      <span className="text-amber-400 font-mono text-[11px] truncate block">
+                        {club.email}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-500 uppercase block font-semibold">
+                        Teléfono:
+                      </span>
+                      <span className="text-slate-300 font-mono text-[11px]">
+                        {club.telefonoContacto}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
+            {clubesFiltrados.length === 0 && (
+              <p className="text-xs text-slate-500 text-center py-8">
+                No se encontraron clubes registrados.
+              </p>
+            )}
           </div>
         </div>
       </div>

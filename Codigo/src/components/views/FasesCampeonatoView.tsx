@@ -195,6 +195,8 @@ export const FasesCampeonatoView: React.FC = () => {
   const router = useRouter();
   const {
     campeonato,
+    campeonatosSincronizadosFirestore,
+    cantidadCampeonatosEnFirestore,
     usuarioActual,
     clubes,
     categorias,
@@ -305,16 +307,16 @@ export const FasesCampeonatoView: React.FC = () => {
   const combatesEnCurso = combates.filter((c) => c.estado === 'EN_CURSO').length;
   const combatesFinalizados = combates.filter((c) => c.estado === 'FINALIZADO').length;
 
-  const handleCambiarFase = (nuevaFase: FaseCampeonato) => {
+  const handleCambiarFase = async (nuevaFase: FaseCampeonato) => {
     setMensaje(null);
-    const res = cambiarFaseCampeonato(nuevaFase);
+    const res = await cambiarFaseCampeonato(nuevaFase);
     setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
     if (res.exito) {
       setFaseVista(nuevaFase);
     }
   };
 
-  const handleGuardarAsignaciones = (e: React.FormEvent) => {
+  const handleGuardarAsignaciones = async (e: React.FormEvent) => {
     e.preventDefault();
     setMensaje(null);
     const config: ConfiguracionAsignaciones = {
@@ -323,7 +325,7 @@ export const FasesCampeonatoView: React.FC = () => {
       inspectorGlobalId,
       inspectorPorArea,
     };
-    const res = actualizarAsignacionesAreas(config);
+    const res = await actualizarAsignacionesAreas(config);
     setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
   };
 
@@ -509,8 +511,10 @@ export const FasesCampeonatoView: React.FC = () => {
       <CronogramaTimeline
         compact
         titulo="Línea de Tiempo del Cronograma Oficial"
-        subtitulo="Progreso automático sincronizado con la fase y el estado actual del campeonato."
+        subtitulo="Progreso automático sincronizado en línea con Cloud Firestore según la fase y el estado actual."
         estado={campeonato.estado}
+        sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
+        actualizadoEn={campeonato.actualizadoEn}
         fechas={{
           fechaConvocatoria: campeonato.fechaConvocatoria,
           fechaInicioInscripcion: campeonato.fechaInicioInscripcion,

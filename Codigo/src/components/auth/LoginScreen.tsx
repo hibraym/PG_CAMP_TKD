@@ -387,10 +387,10 @@ export const LoginScreen: React.FC = () => {
             {/* MODO 2: ACCESO RÁPIDO POR ROLES (Para Defensa y Evaluación) */}
             {modoAcceso === 'rapido' && (
               <div className="space-y-4">
-                <div className="p-2.5 bg-blue-950/40 border border-blue-800/40 rounded-xl text-blue-300 text-xs flex items-start space-x-2">
-                  <Info className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
+                <div className="p-2.5 bg-amber-950/50 border border-amber-700/50 rounded-xl text-amber-200 text-xs flex items-start space-x-2">
+                  <Info className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <span className="text-[11px] leading-relaxed">
-                    Selecciona cualquier actor oficial para evaluar sus permisos y pantallas correspondientes sin necesidad de contraseña.
+                    <strong>Modo Demostración Local:</strong> Permite evaluar permisos sin contraseña, pero <strong>no guarda en Cloud Firestore</strong>. Para guardar campeonatos y datos en línea, utiliza la pestaña <strong>Ingreso Oficial</strong> (Google o Contraseña).
                   </span>
                 </div>
 

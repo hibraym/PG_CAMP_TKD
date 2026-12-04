@@ -32,6 +32,35 @@ rules_version = '2';
 //   - activo: bool (required)
 //   - actualizadoEn: string (optional, <= 40 chars)
 //
+// Collection: campeonatos
+// Document ID: {campeonatoId} (e.g. "CAMP_LPZ_2026_01")
+// Fields:
+//   - id: string (required, 1..80 chars, immutable, matches campeonatoId)
+//   - nombre: string (required, 1..160 chars)
+//   - lugar: string (required, 0..200 chars)
+//   - estado: string (required, enum: ['CONVOCATORIA', 'INSCRIPCIONES_ABIERTAS', 'CONGRESILLO', 'PESAJE', 'EN_CURSO', 'FINALIZADO'])
+//   - fecha: string (required, YYYY-MM-DD)
+//   - fechaFinEvento: string | null (optional, YYYY-MM-DD)
+//   - fechaConvocatoria: string | null (optional, YYYY-MM-DD)
+//   - fechaInicioInscripcion: string (required, YYYY-MM-DD)
+//   - fechaFinInscripcion: string (required, YYYY-MM-DD)
+//   - fechaCongresillo: string | null (optional, YYYY-MM-DD)
+//   - fechaPesaje: string | null (optional, YYYY-MM-DD)
+//   - numeroTatamis: number (required, 1..8)
+//   - intentosPesajeMax: number (required, 1..10)
+//   - faseActual: number (required, 1..8)
+//   - asignaciones: map | null (optional, keys: juezPorArea, modoInspeccion, inspectorGlobalId, inspectorPorArea)
+//   - lineaTiempo: map | null (optional, keys: estadoActual, faseActual, porcentajeAvance, hitos, actualizadoEn)
+//   - creadoEn: string | null (optional, immutable on update, <= 40 chars)
+//   - actualizadoEn: string | null (optional, <= 40 chars)
+//
+// Collection: configuracion
+// Document ID: "campeonato_activo"
+// Fields:
+//   - campeonatoActivoId: string (required, 1..80 chars)
+//   - actualizadoEn: string (required, 1..40 chars)
+//   - actualizadoPor: string | null (optional, UID <= 120 chars, sin PII)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -71,28 +100,40 @@ service cloud.firestore {
              data[field].size() <= maxLen;
     }
 
+    function isValidIsoDate(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
     function obtenerRol() {
       return isAuthenticated() && ('rol' in request.auth.token) ? request.auth.token.rol : null;
+    }
+
+    function tieneRolEnUsuarios(rolEsperado) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == rolEsperado &&
+             get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.activo == true;
     }
 
     function esPresidente() {
       return isAuthenticated() && (
         obtenerRol() == 'PRESIDENTE' ||
+        tieneRolEnUsuarios('PRESIDENTE') ||
         (request.auth.token.email_verified == true && request.auth.token.email == 'hibraym.udabol@gmail.com') ||
         (request.auth.token.email_verified == true && request.auth.token.email == 'presidente@tkdlapaz.bo')
       );
     }
 
     function esInstructor() {
-      return isAuthenticated() && obtenerRol() == 'INSTRUCTOR';
+      return isAuthenticated() && (obtenerRol() == 'INSTRUCTOR' || tieneRolEnUsuarios('INSTRUCTOR'));
     }
 
     function esJuezTatami() {
-      return isAuthenticated() && obtenerRol() == 'ASISTENTE_TECNICO_JUEZ';
+      return isAuthenticated() && (obtenerRol() == 'ASISTENTE_TECNICO_JUEZ' || tieneRolEnUsuarios('ASISTENTE_TECNICO_JUEZ'));
     }
 
     function esAsistenteInspeccion() {
-      return isAuthenticated() && obtenerRol() == 'ASISTENTE_TECNICO_INSPECCION';
+      return isAuthenticated() && (obtenerRol() == 'ASISTENTE_TECNICO_INSPECCION' || tieneRolEnUsuarios('ASISTENTE_TECNICO_INSPECCION'));
     }
 
     // ===============================================================
@@ -201,6 +242,110 @@ service cloud.firestore {
              (!('actualizadoEn' in data) || (data.actualizadoEn is string && data.actualizadoEn.size() <= 40));
     }
 
+    function isValidAsignaciones(asig) {
+      let allowedKeys = ['juezPorArea', 'modoInspeccion', 'inspectorGlobalId', 'inspectorPorArea'];
+      return asig is map &&
+             asig.keys().hasOnly(allowedKeys) &&
+             asig.modoInspeccion in ['GLOBAL', 'POR_AREA'] &&
+             (!('inspectorGlobalId' in asig) || asig.inspectorGlobalId == null || (asig.inspectorGlobalId is string && asig.inspectorGlobalId.size() <= 128)) &&
+             (!('juezPorArea' in asig) || (asig.juezPorArea is map && asig.juezPorArea.size() <= 16)) &&
+             (!('inspectorPorArea' in asig) || (asig.inspectorPorArea is map && asig.inspectorPorArea.size() <= 16));
+    }
+
+    function isValidLineaTiempo(lt) {
+      let allowedKeys = ['estadoActual', 'faseActual', 'porcentajeAvance', 'hitos', 'actualizadoEn'];
+      let validEstados = [
+        'CONVOCATORIA',
+        'INSCRIPCIONES_ABIERTAS',
+        'CONGRESILLO',
+        'PESAJE',
+        'EN_CURSO',
+        'FINALIZADO'
+      ];
+      return lt is map &&
+             lt.keys().hasOnly(allowedKeys) &&
+             lt.keys().hasAll(allowedKeys) &&
+             lt.estadoActual in validEstados &&
+             lt.faseActual is number && lt.faseActual >= 1 && lt.faseActual <= 8 &&
+             lt.porcentajeAvance is number && lt.porcentajeAvance >= 0 && lt.porcentajeAvance <= 100 &&
+             lt.hitos is list && lt.hitos.size() >= 1 && lt.hitos.size() <= 10 &&
+             lt.actualizadoEn is string && lt.actualizadoEn.size() >= 1 && lt.actualizadoEn.size() <= 40;
+    }
+
+    function isValidCampeonato(data) {
+      let allowedFields = [
+        'id',
+        'nombre',
+        'lugar',
+        'estado',
+        'fecha',
+        'fechaFinEvento',
+        'fechaConvocatoria',
+        'fechaInicioInscripcion',
+        'fechaFinInscripcion',
+        'fechaCongresillo',
+        'fechaPesaje',
+        'numeroTatamis',
+        'intentosPesajeMax',
+        'faseActual',
+        'asignaciones',
+        'lineaTiempo',
+        'creadoEn',
+        'actualizadoEn'
+      ];
+      let requiredFields = [
+        'id',
+        'nombre',
+        'lugar',
+        'estado',
+        'fecha',
+        'fechaInicioInscripcion',
+        'fechaFinInscripcion',
+        'numeroTatamis',
+        'intentosPesajeMax',
+        'faseActual'
+      ];
+      let validEstados = [
+        'CONVOCATORIA',
+        'INSCRIPCIONES_ABIERTAS',
+        'CONGRESILLO',
+        'PESAJE',
+        'EN_CURSO',
+        'FINALIZADO'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data, 'id', 1, 80) &&
+             validStringLength(data, 'nombre', 1, 160) &&
+             validStringLength(data, 'lugar', 0, 200) &&
+             data.estado in validEstados &&
+             isValidIsoDate(data.fecha) &&
+             isValidIsoDate(data.fechaInicioInscripcion) &&
+             isValidIsoDate(data.fechaFinInscripcion) &&
+             (!('fechaFinEvento' in data) || data.fechaFinEvento == null || isValidIsoDate(data.fechaFinEvento)) &&
+             (!('fechaConvocatoria' in data) || data.fechaConvocatoria == null || isValidIsoDate(data.fechaConvocatoria)) &&
+             (!('fechaCongresillo' in data) || data.fechaCongresillo == null || isValidIsoDate(data.fechaCongresillo)) &&
+             (!('fechaPesaje' in data) || data.fechaPesaje == null || isValidIsoDate(data.fechaPesaje)) &&
+             data.numeroTatamis is number && data.numeroTatamis >= 1 && data.numeroTatamis <= 8 &&
+             data.intentosPesajeMax is number && data.intentosPesajeMax >= 1 && data.intentosPesajeMax <= 10 &&
+             data.faseActual is number && data.faseActual >= 1 && data.faseActual <= 8 &&
+             (!('asignaciones' in data) || data.asignaciones == null || isValidAsignaciones(data.asignaciones)) &&
+             (!('lineaTiempo' in data) || data.lineaTiempo == null || isValidLineaTiempo(data.lineaTiempo)) &&
+             (!('creadoEn' in data) || data.creadoEn == null || (data.creadoEn is string && data.creadoEn.size() <= 40)) &&
+             (!('actualizadoEn' in data) || data.actualizadoEn == null || (data.actualizadoEn is string && data.actualizadoEn.size() <= 40));
+    }
+
+    function isValidConfigCampeonatoActivo(data) {
+      let allowedFields = ['campeonatoActivoId', 'actualizadoEn', 'actualizadoPor'];
+      let requiredFields = ['campeonatoActivoId', 'actualizadoEn'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data, 'campeonatoActivoId', 1, 80) &&
+             validStringLength(data, 'actualizadoEn', 1, 40) &&
+             (!('actualizadoPor' in data) || data.actualizadoPor == null || (data.actualizadoPor is string && data.actualizadoPor.size() <= 120));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -216,6 +361,29 @@ service cloud.firestore {
                        isValidCategoria(request.resource.data) &&
                        request.resource.data.id == resource.data.id;
       allow delete: if esPresidente();
+    }
+
+    // 1b. Gestión de Campeonatos y Línea de Tiempo en tiempo real
+    // Lectura para usuarios autenticados; gestión exclusiva del Presidente/Admin
+    match /campeonatos/{campeonatoId} {
+      allow read: if isAuthenticated();
+      allow create: if esPresidente() &&
+                       isValidCampeonato(request.resource.data) &&
+                       request.resource.data.id == campeonatoId;
+      allow update: if esPresidente() &&
+                       isValidCampeonato(request.resource.data) &&
+                       request.resource.data.id == resource.data.id &&
+                       (!('creadoEn' in resource.data) || resource.data.creadoEn == null || request.resource.data.creadoEn == resource.data.creadoEn);
+      allow delete: if esPresidente();
+    }
+
+    // 1c. Configuración global del campeonato activo (puntero sincronizado en línea)
+    match /configuracion/{configId} {
+      allow read: if isAuthenticated();
+      allow create, update: if esPresidente() &&
+                               configId == 'campeonato_activo' &&
+                               isValidConfigCampeonatoActivo(request.resource.data);
+      allow delete: if false;
     }
 
     // 2. Usuarios y Roles (contiene PII: correo)

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { RolUsuario } from '@/types';
+import { Club, RolUsuario, Usuario } from '@/types';
 import { 
   ShieldCheck, 
   Users, 
@@ -13,34 +13,44 @@ import {
   Mail, 
   Phone, 
   MapPin, 
-  Flame, 
   Lock,
-  Sparkles,
-  Search
+  Search,
+  Pencil,
+  Trash2,
+  Save,
+  X
 } from 'lucide-react';
 
 export const AdminUsersClubsView: React.FC = () => {
   const { 
     usuarioActual, 
     clubes, 
+    municipios,
     usuarios, 
-    firebaseConfigurado,
     agregarClub, 
+    editarClub,
+    eliminarClub,
     registrarUsuarioDesdeAdmin, 
+    editarUsuario,
+    eliminarUsuario,
     actualizarRolUsuario 
   } = useChampionship();
 
   // Pestaña activa dentro del panel de administración
   const [tabAdmin, setTabAdmin] = useState<'clubes' | 'usuarios'>('clubes');
 
-  // Estados Formulario Nuevo Club
+  // Estados Formulario Nuevo/Editar Club
+  const [editandoClubId, setEditandoClubId] = useState<string | null>(null);
   const [nombreClub, setNombreClub] = useState('');
-  const [municipioClub, setMunicipioClub] = useState('La Paz (Centro)');
+  const [municipioClub, setMunicipioClub] = useState(
+    municipios[0]?.municipio || 'Nuestra Señora de La Paz'
+  );
   const [entrenadorNombre, setEntrenadorNombre] = useState('');
   const [entrenadorEmail, setEntrenadorEmail] = useState('');
   const [telefonoClub, setTelefonoClub] = useState('');
 
-  // Estados Formulario Nuevo Usuario
+  // Estados Formulario Nuevo/Editar Usuario
+  const [editandoUsuarioId, setEditandoUsuarioId] = useState<string | null>(null);
   const [nombreUsuario, setNombreUsuario] = useState('');
   const [emailUsuario, setEmailUsuario] = useState('');
   const [rolUsuario, setRolUsuario] = useState<RolUsuario>('INSTRUCTOR');
@@ -65,13 +75,45 @@ export const AdminUsersClubsView: React.FC = () => {
     );
   }
 
-  // 1. Manejador de Registro de Club
+  const cancelarEdicionClub = () => {
+    setEditandoClubId(null);
+    setNombreClub('');
+    setMunicipioClub(municipios[0]?.municipio || 'Nuestra Señora de La Paz');
+    setEntrenadorNombre('');
+    setEntrenadorEmail('');
+    setTelefonoClub('');
+  };
+
+  const iniciarEdicionClub = (club: Club) => {
+    setMensaje(null);
+    setEditandoClubId(club.id);
+    setNombreClub(club.nombre);
+    setMunicipioClub(club.municipioId);
+    setEntrenadorNombre(club.entrenadorNombre);
+    setEntrenadorEmail(club.email);
+    setTelefonoClub(club.telefonoContacto === 'S/N' ? '' : club.telefonoContacto);
+  };
+
+  // 1. Manejador de Registro / Edición de Club
   const handleRegistrarClub = (e: React.FormEvent) => {
     e.preventDefault();
     setMensaje(null);
 
     if (!nombreClub.trim() || !entrenadorNombre.trim() || !entrenadorEmail.trim()) {
       setMensaje({ tipo: 'error', texto: 'Por favor complete todos los datos obligatorios del club y su entrenador.' });
+      return;
+    }
+
+    if (editandoClubId) {
+      const res = editarClub(editandoClubId, {
+        nombre: nombreClub,
+        municipioId: municipioClub,
+        entrenadorNombre,
+        email: entrenadorEmail,
+        telefonoContacto: telefonoClub || 'S/N',
+      });
+      setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+      if (res.exito) cancelarEdicionClub();
       return;
     }
 
@@ -94,13 +136,52 @@ export const AdminUsersClubsView: React.FC = () => {
     }
   };
 
-  // 2. Manejador de Registro de Usuario y Rol
+  const handleEliminarClub = (club: Club) => {
+    setMensaje(null);
+    if (!window.confirm(`¿Confirmas eliminar el club "${club.nombre}"?`)) return;
+    const res = eliminarClub(club.id);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    if (res.exito && editandoClubId === club.id) cancelarEdicionClub();
+  };
+
+  const cancelarEdicionUsuario = () => {
+    setEditandoUsuarioId(null);
+    setNombreUsuario('');
+    setEmailUsuario('');
+    setRolUsuario('INSTRUCTOR');
+    setClubUsuarioId(clubes[0]?.id || '');
+    setPasswordUsuario('');
+  };
+
+  const iniciarEdicionUsuario = (usr: Usuario) => {
+    setMensaje(null);
+    setEditandoUsuarioId(usr.id);
+    setNombreUsuario(usr.nombreVisible);
+    setEmailUsuario(usr.correo);
+    setRolUsuario(usr.rol);
+    setClubUsuarioId(usr.clubId || clubes[0]?.id || '');
+    setPasswordUsuario('');
+  };
+
+  // 2. Manejador de Registro / Edición de Usuario y Rol
   const handleRegistrarUsuario = async (e: React.FormEvent) => {
     e.preventDefault();
     setMensaje(null);
 
     if (!nombreUsuario.trim() || !emailUsuario.trim()) {
       setMensaje({ tipo: 'error', texto: 'El nombre y correo electrónico son obligatorios.' });
+      return;
+    }
+
+    if (editandoUsuarioId) {
+      const res = editarUsuario(editandoUsuarioId, {
+        nombreVisible: nombreUsuario,
+        correo: emailUsuario,
+        rol: rolUsuario,
+        clubId: rolUsuario === 'INSTRUCTOR' ? clubUsuarioId : undefined,
+      });
+      setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+      if (res.exito) cancelarEdicionUsuario();
       return;
     }
 
@@ -125,6 +206,14 @@ export const AdminUsersClubsView: React.FC = () => {
     } finally {
       setCargando(false);
     }
+  };
+
+  const handleEliminarUsuario = (usr: Usuario) => {
+    setMensaje(null);
+    if (!window.confirm(`¿Confirmas eliminar al usuario "${usr.nombreVisible}"?`)) return;
+    const res = eliminarUsuario(usr.id);
+    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    if (res.exito && editandoUsuarioId === usr.id) cancelarEdicionUsuario();
   };
 
   const getEtiquetaRol = (rol: RolUsuario) => {
@@ -224,16 +313,25 @@ export const AdminUsersClubsView: React.FC = () => {
       {/* PESTAÑA 1: GESTIÓN DE CLUBES */}
       {tabAdmin === 'clubes' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Formulario Registrar Club */}
-          <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white flex items-center space-x-2">
-                <Building2 className="w-4 h-4 text-blue-400" />
-                <span>Registrar Nuevo Club Oficial</span>
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Al registrar el club, su entrenador podrá ingresar inmediatamente con su cuenta de Google.
-              </p>
+          {/* Formulario Registrar / Editar Club */}
+          <div className={`lg:col-span-5 bg-slate-900 border rounded-2xl p-5 shadow-xl space-y-4 ${editandoClubId ? 'border-amber-500/70' : 'border-slate-800'}`}>
+            <div className="border-b border-slate-800 pb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center space-x-2">
+                  {editandoClubId ? <Pencil className="w-4 h-4 text-amber-400" /> : <Building2 className="w-4 h-4 text-blue-400" />}
+                  <span>{editandoClubId ? 'Editar Club Oficial' : 'Registrar Nuevo Club Oficial'}</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {editandoClubId
+                    ? 'Modifica los datos del club o de su entrenador titular.'
+                    : 'Al registrar el club, su entrenador podrá ingresar inmediatamente con su cuenta de Google.'}
+                </p>
+              </div>
+              {editandoClubId && (
+                <button type="button" onClick={cancelarEdicionClub} className="p-1.5 rounded-lg bg-slate-800 text-slate-300">
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleRegistrarClub} className="space-y-3 text-xs">
@@ -256,12 +354,14 @@ export const AdminUsersClubsView: React.FC = () => {
                   onChange={e => setMunicipioClub(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-medium"
                 >
-                  <option value="La Paz (Centro/Sur)">La Paz (Centro / Sur)</option>
-                  <option value="El Alto">El Alto</option>
-                  <option value="Viacha">Viacha</option>
-                  <option value="Caranavi">Caranavi</option>
-                  <option value="Achocalla">Achocalla</option>
-                  <option value="Patacamaya">Patacamaya</option>
+                  {municipios.map((m) => (
+                    <option key={m.id} value={m.municipio}>
+                      {m.municipio}
+                    </option>
+                  ))}
+                  {!municipios.some(m => m.municipio === municipioClub) && municipioClub && (
+                    <option value={municipioClub}>{municipioClub}</option>
+                  )}
                 </select>
               </div>
 
@@ -311,13 +411,24 @@ export const AdminUsersClubsView: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="submit"
-                className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2"
-              >
-                <Building2 className="w-4 h-4" />
-                <span>Registrar Club & Habilitar Entrenador</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {editandoClubId && (
+                  <button
+                    type="button"
+                    onClick={cancelarEdicionClub}
+                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl transition"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className={`flex-1 py-2.5 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2 ${editandoClubId ? 'bg-amber-600 hover:bg-amber-500' : 'bg-blue-600 hover:bg-blue-500'}`}
+                >
+                  {editandoClubId ? <Save className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
+                  <span>{editandoClubId ? 'Guardar Cambios del Club' : 'Registrar Club & Habilitar Entrenador'}</span>
+                </button>
+              </div>
             </form>
           </div>
 
@@ -347,9 +458,27 @@ export const AdminUsersClubsView: React.FC = () => {
                         <span>Municipio: <strong className="text-slate-300">{club.municipioId}</strong></span>
                       </span>
                     </div>
-                    <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-bold">
-                      Afiliado Activo
-                    </span>
+                    <div className="flex items-center space-x-1.5">
+                      <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                        Afiliado Activo
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => iniciarEdicionClub(club)}
+                        title="Editar club"
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-400 transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarClub(club)}
+                        title="Eliminar club"
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-red-400 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-slate-900 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300">
@@ -372,16 +501,25 @@ export const AdminUsersClubsView: React.FC = () => {
       {/* PESTAÑA 2: GESTIÓN DE USUARIOS Y ROLES */}
       {tabAdmin === 'usuarios' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Formulario Crear Usuario */}
-          <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white flex items-center space-x-2">
-                <UserPlus className="w-4 h-4 text-amber-400" />
-                <span>Registrar Usuario y Asignar Rol</span>
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Crea cuentas para jueces, asistentes técnicos, entrenadores o directivos.
-              </p>
+          {/* Formulario Crear / Editar Usuario */}
+          <div className={`lg:col-span-5 bg-slate-900 border rounded-2xl p-5 shadow-xl space-y-4 ${editandoUsuarioId ? 'border-amber-500/70' : 'border-slate-800'}`}>
+            <div className="border-b border-slate-800 pb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center space-x-2">
+                  {editandoUsuarioId ? <Pencil className="w-4 h-4 text-amber-400" /> : <UserPlus className="w-4 h-4 text-amber-400" />}
+                  <span>{editandoUsuarioId ? 'Editar Usuario / Entrenador / Asistente' : 'Registrar Usuario y Asignar Rol'}</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {editandoUsuarioId
+                    ? 'Actualiza los datos y el rol asignado del usuario.'
+                    : 'Crea cuentas para jueces, asistentes técnicos, entrenadores o directivos.'}
+                </p>
+              </div>
+              {editandoUsuarioId && (
+                <button type="button" onClick={cancelarEdicionUsuario} className="p-1.5 rounded-lg bg-slate-800 text-slate-300">
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleRegistrarUsuario} className="space-y-3 text-xs">
@@ -444,30 +582,49 @@ export const AdminUsersClubsView: React.FC = () => {
                 </div>
               )}
 
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">
-                  Contraseña inicial (opcional si ingresará con Google):
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                  <input
-                    type="password"
-                    value={passwordUsuario}
-                    onChange={e => setPasswordUsuario(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono"
-                  />
+              {!editandoUsuarioId && (
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">
+                    Contraseña inicial (opcional si ingresará con Google):
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                    <input
+                      type="password"
+                      value={passwordUsuario}
+                      onChange={e => setPasswordUsuario(e.target.value)}
+                      placeholder="Mínimo 6 caracteres"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <button
-                type="submit"
-                disabled={cargando}
-                className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2 disabled:opacity-60"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>{cargando ? 'Registrando...' : 'Registrar Usuario con este Rol'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {editandoUsuarioId && (
+                  <button
+                    type="button"
+                    onClick={cancelarEdicionUsuario}
+                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl transition"
+                  >
+                    Cancelar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={cargando}
+                  className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2 disabled:opacity-60"
+                >
+                  {editandoUsuarioId ? <Save className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
+                  <span>
+                    {editandoUsuarioId
+                      ? 'Guardar Cambios'
+                      : cargando
+                        ? 'Registrando...'
+                        : 'Registrar Usuario con este Rol'}
+                  </span>
+                </button>
+              </div>
             </form>
           </div>
 
@@ -518,9 +675,8 @@ export const AdminUsersClubsView: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Selector de Modificación Rápida de Rol */}
-                    <div className="flex items-center space-x-2 flex-shrink-0">
-                      <label className="text-[10px] text-slate-500 uppercase font-semibold">Cambiar Rol:</label>
+                    {/* Selector de Modificación Rápida de Rol y Acciones */}
+                    <div className="flex items-center space-x-1.5 flex-shrink-0">
                       <select
                         value={usr.rol}
                         onChange={(e) => actualizarRolUsuario(usr.id, e.target.value as RolUsuario)}
@@ -532,6 +688,23 @@ export const AdminUsersClubsView: React.FC = () => {
                         <option value="ASISTENTE_TECNICO_INSPECCION">Inspección/Pesaje</option>
                         <option value="PUBLICO_COMPETIDOR">Público/Competidor</option>
                       </select>
+                      <button
+                        type="button"
+                        onClick={() => iniciarEdicionUsuario(usr)}
+                        title="Editar usuario"
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-400 transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={usr.id === usuarioActual.id || usr.correo.toLowerCase() === usuarioActual.correo.toLowerCase()}
+                        onClick={() => handleEliminarUsuario(usr)}
+                        title="Eliminar usuario"
+                        className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-red-400 transition disabled:opacity-35 disabled:cursor-not-allowed"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 ))}

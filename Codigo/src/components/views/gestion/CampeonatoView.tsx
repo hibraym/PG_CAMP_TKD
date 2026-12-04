@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { Campeonato } from '@/types';
 import DatePickerCalendar from '@/components/ui/DatePickerCalendar';
@@ -15,6 +15,12 @@ import {
   AlertCircle,
   Layers,
   Scale,
+  Database,
+  CloudUpload,
+  RefreshCw,
+  LogIn,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 
 function hoyLocalIso(): string {
@@ -35,9 +41,16 @@ export const CampeonatoView: React.FC = () => {
   const {
     campeonato,
     campeonatos,
+    firebaseAuthActivo,
+    firebaseAuthEmail,
+    errorSyncCampeonatos,
+    campeonatosSincronizadosFirestore,
+    cantidadCampeonatosEnFirestore,
     actualizarCampeonato,
     agregarCampeonato,
     seleccionarCampeonato,
+    migrarCampeonatosFirestore,
+    cerrarSesion,
   } = useChampionship();
 
   // Formulario edición del campeonato activo
@@ -76,7 +89,36 @@ export const CampeonatoView: React.FC = () => {
   const [nuevoTatamis, setNuevoTatamis] = useState(3);
   const [nuevoIntentosPesajeMax, setNuevoIntentosPesajeMax] = useState(2);
 
-  const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'aviso' | 'error'; texto: string } | null>(null);
+  const [toast, setToast] = useState<{
+    id: number;
+    tipo: 'ok' | 'aviso' | 'error';
+    titulo: string;
+    texto: string;
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ultimoSyncKeyRef = useRef<string>('');
+
+  const notificar = (tipo: 'ok' | 'aviso' | 'error', titulo: string, texto: string) => {
+    setMensaje({ tipo, texto });
+    setToast({ id: Date.now(), tipo, titulo, texto });
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 6000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const reiniciarFechasNuevo = () => {
     const hoy = hoyLocalIso();
@@ -90,6 +132,10 @@ export const CampeonatoView: React.FC = () => {
   };
 
   useEffect(() => {
+    const syncKey = `${campeonato.id}|${campeonato.actualizadoEn || ''}|${campeonato.estado}|${campeonato.fecha}|${campeonato.fechaConvocatoria || ''}|${campeonato.fechaInicioInscripcion}|${campeonato.fechaFinInscripcion}|${campeonato.fechaCongresillo || ''}|${campeonato.fechaPesaje || ''}|${campeonato.fechaFinEvento || ''}`;
+    if (ultimoSyncKeyRef.current === syncKey) return;
+    ultimoSyncKeyRef.current = syncKey;
+
     const hoy = hoyLocalIso();
     setNombre(campeonato.nombre);
     setFecha(campeonato.fecha || hoy);
@@ -105,146 +151,311 @@ export const CampeonatoView: React.FC = () => {
     setIntentosPesajeMax(campeonato.intentosPesajeMax ?? 2);
   }, [campeonato]);
 
-  const handleGuardarCambios = (e: React.FormEvent) => {
-    e.preventDefault();
+  const hayCambiosSinGuardar =
+    nombre.trim() !== campeonato.nombre.trim() ||
+    lugar.trim() !== campeonato.lugar.trim() ||
+    estado !== campeonato.estado ||
+    fecha !== (campeonato.fecha || '') ||
+    fechaFinEvento !== (campeonato.fechaFinEvento || campeonato.fecha || '') ||
+    fechaConvocatoria !== (campeonato.fechaConvocatoria || campeonato.fecha || '') ||
+    fechaInicio !== (campeonato.fechaInicioInscripcion || '') ||
+    fechaFin !== (campeonato.fechaFinInscripcion || '') ||
+    fechaCongresillo !== (campeonato.fechaCongresillo || campeonato.fechaFinInscripcion || '') ||
+    fechaPesaje !== (campeonato.fechaPesaje || campeonato.fecha || '') ||
+    Number(numeroTatamis) !== Number(campeonato.numeroTatamis) ||
+    Number(intentosPesajeMax) !== Number(campeonato.intentosPesajeMax ?? 2);
+
+  const validarYGuardarEdicion = async (
+    estadoOverride?: Campeonato['estado']
+  ): Promise<boolean> => {
     if (fechaInicio && fechaFin && fechaFin < fechaInicio) {
-      setMensaje({
-        tipo: 'error',
-        texto: 'La fecha de fin de inscripciones no puede ser anterior al inicio de inscripciones.',
-      });
-      return;
+      notificar(
+        'error',
+        'Error en fechas de inscripción',
+        'La fecha de fin de inscripciones no puede ser anterior al inicio de inscripciones.'
+      );
+      return false;
     }
     if (fecha && fechaFinEvento && fechaFinEvento < fecha) {
-      setMensaje({
-        tipo: 'error',
-        texto: 'La fecha fin del evento no puede ser anterior a la fecha inicial del evento.',
-      });
-      return;
+      notificar(
+        'error',
+        'Error en fechas del evento',
+        'La fecha fin del evento no puede ser anterior a la fecha inicial del evento.'
+      );
+      return false;
     }
     const intentosNormalizados = Math.round(Number(intentosPesajeMax));
     if (!Number.isFinite(intentosNormalizados) || intentosNormalizados < 1 || intentosNormalizados > 10) {
-      setMensaje({
-        tipo: 'error',
-        texto: 'El número máximo de intentos de pesaje debe estar entre 1 y 10.',
-      });
-      return;
+      notificar(
+        'error',
+        'Intentos de pesaje inválidos',
+        'El número máximo de intentos de pesaje debe estar entre 1 y 10.'
+      );
+      return false;
     }
-    const res = actualizarCampeonato({
-      nombre: nombre.trim(),
-      fecha,
-      fechaFinEvento: fechaFinEvento || fecha,
-      lugar: lugar.trim(),
-      estado,
-      fechaConvocatoria,
-      fechaInicioInscripcion: fechaInicio,
-      fechaFinInscripcion: fechaFin,
-      fechaCongresillo,
-      fechaPesaje,
-      numeroTatamis: Number(numeroTatamis),
-      intentosPesajeMax: intentosNormalizados,
-    });
-    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+
+    const estadoFinal = estadoOverride ?? estado;
+    setGuardando(true);
+    try {
+      const res = await actualizarCampeonato({
+        nombre: nombre.trim() || campeonato.nombre,
+        fecha,
+        fechaFinEvento: fechaFinEvento || fecha,
+        lugar: lugar.trim() || campeonato.lugar,
+        estado: estadoFinal,
+        fechaConvocatoria,
+        fechaInicioInscripcion: fechaInicio,
+        fechaFinInscripcion: fechaFin,
+        fechaCongresillo,
+        fechaPesaje,
+        numeroTatamis: Number(numeroTatamis),
+        intentosPesajeMax: intentosNormalizados,
+      });
+      const tipo = !res.exito ? 'error' : res.guardadoEnFirestore === false ? 'aviso' : 'ok';
+      const titulo = !res.exito
+        ? 'No se pudo actualizar'
+        : res.guardadoEnFirestore === false
+        ? 'Guardado solo localmente'
+        : estadoOverride
+        ? 'Línea de tiempo actualizada en Firestore'
+        : 'Campeonato y fechas actualizados';
+      notificar(tipo, titulo, res.mensaje);
+      return res.exito;
+    } finally {
+      setGuardando(false);
+    }
   };
 
-  const handleCrearNuevo = (e: React.FormEvent) => {
+  const handleGuardarCambios = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await validarYGuardarEdicion();
+  };
+
+  const handleSeleccionarEstadoEnLinea = async (nuevoEstado: Campeonato['estado']) => {
+    setEstado(nuevoEstado);
+    await validarYGuardarEdicion(nuevoEstado);
+  };
+
+  const handleSincronizarFirestore = async () => {
+    setMensaje(null);
+    setSincronizando(true);
+    try {
+      // Si hay cambios editados en el formulario activo, guardarlos directamente en Firestore
+      if (hayCambiosSinGuardar) {
+        await validarYGuardarEdicion();
+        return;
+      }
+      const res = await migrarCampeonatosFirestore();
+      notificar(
+        res.exito ? 'ok' : 'error',
+        res.exito ? 'Sincronizado en Cloud Firestore' : 'Error al sincronizar',
+        res.mensaje
+      );
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  const handleCrearNuevo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nuevoNombre.trim()) {
-      setMensaje({ tipo: 'error', texto: 'Ingresa el nombre del nuevo campeonato.' });
+      notificar('error', 'Falta nombre', 'Ingresa el nombre del nuevo campeonato.');
       return;
     }
     if (nuevoFechaInicio && nuevoFechaFin && nuevoFechaFin < nuevoFechaInicio) {
-      setMensaje({
-        tipo: 'error',
-        texto: 'La fecha de fin de inscripciones no puede ser anterior al inicio de inscripciones.',
-      });
+      notificar(
+        'error',
+        'Error en fechas de inscripción',
+        'La fecha de fin de inscripciones no puede ser anterior al inicio de inscripciones.'
+      );
       return;
     }
     if (nuevaFecha && nuevaFechaFinEvento && nuevaFechaFinEvento < nuevaFecha) {
-      setMensaje({
-        tipo: 'error',
-        texto: 'La fecha fin del evento no puede ser anterior a la fecha inicial del evento.',
-      });
+      notificar(
+        'error',
+        'Error en fechas del evento',
+        'La fecha fin del evento no puede ser anterior a la fecha inicial del evento.'
+      );
       return;
     }
     const nuevoIntentosNorm = Math.round(Number(nuevoIntentosPesajeMax));
     if (!Number.isFinite(nuevoIntentosNorm) || nuevoIntentosNorm < 1 || nuevoIntentosNorm > 10) {
-      setMensaje({
-        tipo: 'error',
-        texto: 'El número máximo de intentos de pesaje debe estar entre 1 y 10.',
-      });
+      notificar(
+        'error',
+        'Intentos de pesaje inválidos',
+        'El número máximo de intentos de pesaje debe estar entre 1 y 10.'
+      );
       return;
     }
-    const res = agregarCampeonato({
-      nombre: nuevoNombre.trim(),
-      fecha: nuevaFecha,
-      fechaFinEvento: nuevaFechaFinEvento || nuevaFecha,
-      lugar: nuevoLugar.trim(),
-      estado: 'CONVOCATORIA',
-      fechaConvocatoria: nuevaFechaConvocatoria,
-      fechaInicioInscripcion: nuevoFechaInicio,
-      fechaFinInscripcion: nuevoFechaFin,
-      fechaCongresillo: nuevaFechaCongresillo,
-      fechaPesaje: nuevaFechaPesaje,
-      numeroTatamis: Number(nuevoTatamis),
-      intentosPesajeMax: nuevoIntentosNorm,
-    });
-    setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
-    if (res.exito) {
-      setNuevoNombre('');
-      setNuevoIntentosPesajeMax(2);
-      reiniciarFechasNuevo();
-      setMostrarNuevo(false);
+    setGuardando(true);
+    try {
+      const res = await agregarCampeonato({
+        nombre: nuevoNombre.trim(),
+        fecha: nuevaFecha,
+        fechaFinEvento: nuevaFechaFinEvento || nuevaFecha,
+        lugar: nuevoLugar.trim(),
+        estado: 'CONVOCATORIA',
+        fechaConvocatoria: nuevaFechaConvocatoria,
+        fechaInicioInscripcion: nuevoFechaInicio,
+        fechaFinInscripcion: nuevoFechaFin,
+        fechaCongresillo: nuevaFechaCongresillo,
+        fechaPesaje: nuevaFechaPesaje,
+        numeroTatamis: Number(nuevoTatamis),
+        intentosPesajeMax: nuevoIntentosNorm,
+      });
+      const tipo = !res.exito ? 'error' : res.guardadoEnFirestore === false ? 'aviso' : 'ok';
+      const titulo = !res.exito
+        ? 'Error al grabar campeonato'
+        : res.guardadoEnFirestore === false
+        ? 'Creado solo localmente'
+        : 'Campeonato grabado en Firestore';
+      notificar(tipo, titulo, res.mensaje);
+      if (res.exito) {
+        setNuevoNombre('');
+        setNuevoIntentosPesajeMax(2);
+        reiniciarFechasNuevo();
+        setMostrarNuevo(false);
+      }
+    } finally {
+      setGuardando(false);
     }
+  };
+
+  const handleSeleccionarCampeonato = async (camp: Campeonato) => {
+    await seleccionarCampeonato(camp.id);
+    notificar(
+      firebaseAuthActivo ? 'ok' : 'aviso',
+      'Campeonato activo actualizado',
+      firebaseAuthActivo
+        ? `Ahora está activo "${camp.nombre}" en línea para todos los usuarios.`
+        : `Ahora está activo "${camp.nombre}" en modo local.`
+    );
   };
 
   const maxYear = new Date().getFullYear() + 10;
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1">
-            Módulo de Gestión • Submódulo Campeonato
-          </span>
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+              Módulo de Gestión • Submódulo Campeonato
+            </span>
+            <span
+              className={`inline-flex items-center space-x-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0
+                  ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                  : campeonatosSincronizadosFirestore
+                  ? 'bg-amber-950 text-amber-300 border-amber-700'
+                  : 'bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+            >
+              <Database className="w-3 h-3" />
+              <span>
+                {campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0
+                  ? `Cloud Firestore Activo (${cantidadCampeonatosEnFirestore} docs • ${firebaseAuthEmail || 'conectado'})`
+                  : campeonatosSincronizadosFirestore
+                  ? `Firestore conectado (${firebaseAuthEmail || 'listo'} • 0 docs)`
+                  : 'Modo Local — Sin sesión Firebase Auth'}
+              </span>
+            </span>
+          </div>
           <h2 className="text-2xl font-black text-white flex items-center space-x-2">
             <Trophy className="w-6 h-6 text-amber-400" />
             <span>Administración de Campeonatos</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Configura los parámetros generales del evento departamental, cronograma de inscripciones, congresillo, pesaje, sede y áreas de combate.
+            Almacenamiento en tiempo real en Cloud Firestore (<code className="text-emerald-300">/campeonatos</code>) del cronograma, línea de tiempo, sede y áreas de combate.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setMostrarNuevo((prev) => {
-              if (!prev) reiniciarFechasNuevo();
-              return !prev;
-            });
-            setMensaje(null);
-          }}
-          className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>{mostrarNuevo ? 'Cancelar Nuevo' : 'Nuevo Campeonato'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={handleSincronizarFirestore}
+            disabled={sincronizando}
+            className="flex-1 lg:flex-initial flex items-center justify-center space-x-2 bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow disabled:opacity-60"
+          >
+            {sincronizando ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : (
+              <CloudUpload className="w-4 h-4" />
+            )}
+            <span>
+              {sincronizando ? 'Guardando en Firestore...' : 'Guardar en Firestore'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMostrarNuevo((prev) => {
+                if (!prev) reiniciarFechasNuevo();
+                return !prev;
+              });
+              setMensaje(null);
+            }}
+            className="flex-1 lg:flex-initial flex items-center justify-center space-x-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>{mostrarNuevo ? 'Cancelar Nuevo' : 'Nuevo Campeonato'}</span>
+          </button>
+        </div>
       </div>
+
+      {!firebaseAuthActivo && (
+        <div className="p-4 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 border bg-amber-950/70 border-amber-700/70 text-amber-200">
+          <div className="flex items-start space-x-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <strong className="font-bold text-amber-100 block">
+                Sin sesión activa de Firebase Authentication (Modo Acceso Rápido)
+              </strong>
+              <span className="leading-relaxed">
+                Los campeonatos que crees o edites ahora se guardarán solo en memoria local y <strong>no</strong> en Cloud Firestore. Para guardar en línea en Firestore, ingresa por <strong>Ingreso Oficial</strong> con tu cuenta Administrador (<code className="text-amber-300">hibraym.udabol@gmail.com</code>).
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => cerrarSesion()}
+            className="flex items-center justify-center space-x-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs transition flex-shrink-0"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Ir a Ingreso Oficial</span>
+          </button>
+        </div>
+      )}
+
+      {errorSyncCampeonatos && (
+        <div className="p-4 rounded-xl text-xs flex items-start space-x-2.5 border bg-red-950/80 border-red-700/60 text-red-200">
+          <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <strong className="font-bold block">Error de sincronización con Cloud Firestore</strong>
+            <span className="font-mono text-[11px]">{errorSyncCampeonatos}</span>
+          </div>
+        </div>
+      )}
 
       {mensaje && (
         <div
           className={`p-4 rounded-xl text-xs flex items-start space-x-2.5 border ${
             mensaje.tipo === 'ok'
               ? 'bg-emerald-950/80 border-emerald-700/60 text-emerald-200'
+              : mensaje.tipo === 'aviso'
+              ? 'bg-amber-950/80 border-amber-700/60 text-amber-200'
               : 'bg-red-950/80 border-red-700/60 text-red-200'
           }`}
         >
           {mensaje.tipo === 'ok' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+          ) : mensaje.tipo === 'aviso' ? (
+            <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
           ) : (
             <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
           )}
-          <span className="font-medium">{mensaje.texto}</span>
+          <span className="font-medium leading-relaxed">{mensaje.texto}</span>
         </div>
       )}
 
@@ -442,9 +653,10 @@ export const CampeonatoView: React.FC = () => {
           <div className="flex justify-end">
             <button
               type="submit"
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition shadow"
+              disabled={guardando}
+              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition shadow disabled:opacity-60"
             >
-              Crear y Activar Campeonato
+              {guardando ? 'Guardando en Firestore...' : 'Crear y Activar Campeonato'}
             </button>
           </div>
         </form>
@@ -453,9 +665,11 @@ export const CampeonatoView: React.FC = () => {
       {/* Línea de tiempo en vivo del campeonato activo */}
       <CronogramaTimeline
         titulo={`Línea de Tiempo del Cronograma • ${nombre || campeonato.nombre}`}
-        subtitulo="Se actualiza automáticamente conforme asignas las fechas o cambias el estado del campeonato."
+        subtitulo="Se actualiza en línea en Cloud Firestore al guardar fechas o hacer clic en una etapa."
         estado={estado}
-        onSelectEstado={(nuevoEstado) => setEstado(nuevoEstado)}
+        sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
+        actualizadoEn={campeonato.actualizadoEn}
+        onSelectEstado={handleSeleccionarEstadoEnLinea}
         fechas={{
           fechaConvocatoria,
           fechaInicioInscripcion: fechaInicio,
@@ -473,8 +687,15 @@ export const CampeonatoView: React.FC = () => {
           onSubmit={handleGuardarCambios}
           className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4 text-xs"
         >
-          <div className="border-b border-slate-800 pb-3 flex items-center justify-between">
-            <h3 className="text-base font-bold text-white">Configuración del Campeonato Activo</h3>
+          <div className="border-b border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center space-x-2">
+              <h3 className="text-base font-bold text-white">Configuración del Campeonato Activo</h3>
+              {hayCambiosSinGuardar && (
+                <span className="text-[10px] font-bold bg-amber-950/90 text-amber-300 border border-amber-600/60 px-2 py-0.5 rounded-full animate-pulse">
+                  Cambios sin guardar
+                </span>
+              )}
+            </div>
             <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full">
               {campeonato.id}
             </span>
@@ -674,12 +895,38 @@ export const CampeonatoView: React.FC = () => {
             </div>
           </div>
 
+          {mensaje && (
+            <div
+              className={`p-3 rounded-xl text-xs flex items-start space-x-2 border ${
+                mensaje.tipo === 'ok'
+                  ? 'bg-emerald-950/80 border-emerald-700/60 text-emerald-200'
+                  : mensaje.tipo === 'aviso'
+                  ? 'bg-amber-950/80 border-amber-700/60 text-amber-200'
+                  : 'bg-red-950/80 border-red-700/60 text-red-200'
+              }`}
+            >
+              {mensaje.tipo === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+              ) : mensaje.tipo === 'aviso' ? (
+                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+              )}
+              <span className="font-medium leading-relaxed">{mensaje.texto}</span>
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2"
+            disabled={guardando}
+            className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2 disabled:opacity-60"
           >
-            <Save className="w-4 h-4" />
-            <span>Guardar Configuración del Campeonato</span>
+            {guardando ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>
+              {guardando
+                ? 'Actualizando en Cloud Firestore...'
+                : 'Guardar Configuración y Línea de Tiempo en Firestore'}
+            </span>
           </button>
         </form>
 
@@ -701,7 +948,7 @@ export const CampeonatoView: React.FC = () => {
               return (
                 <div
                   key={camp.id}
-                  onClick={() => seleccionarCampeonato(camp.id)}
+                  onClick={() => handleSeleccionarCampeonato(camp)}
                   className={`p-4 rounded-xl border cursor-pointer transition space-y-2 ${
                     activo
                       ? 'bg-blue-950/50 border-blue-500 ring-1 ring-blue-500/40'
@@ -768,6 +1015,41 @@ export const CampeonatoView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Aviso flotante (Toast) visible en cualquier posición de scroll al grabar o actualizar */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-[100] max-w-md w-[calc(100vw-2.5rem)] rounded-2xl border p-4 shadow-2xl shadow-black/70 backdrop-blur-md flex items-start space-x-3 transition-all ${
+            toast.tipo === 'ok'
+              ? 'bg-emerald-950/95 border-emerald-500/70 text-emerald-100'
+              : toast.tipo === 'aviso'
+              ? 'bg-amber-950/95 border-amber-500/70 text-amber-100'
+              : 'bg-red-950/95 border-red-500/70 text-red-100'
+          }`}
+        >
+          {toast.tipo === 'ok' ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0 mt-0.5" />
+          ) : toast.tipo === 'aviso' ? (
+            <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+          )}
+          <div className="flex-1 min-w-0 text-xs">
+            <strong className="font-black text-white block text-sm">{toast.titulo}</strong>
+            <p className="mt-0.5 leading-relaxed opacity-95">{toast.texto}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Cerrar aviso"
+            className="p-1 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition flex-shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

@@ -7,7 +7,13 @@ import { Award, Clock, Trophy, FileBarChart2, ArrowRight } from 'lucide-react';
 import CronogramaTimeline from '@/components/ui/CronogramaTimeline';
 
 export const ReportesHubView: React.FC = () => {
-  const { campeonato, rankingClubes, combates } = useChampionship();
+  const {
+    campeonato,
+    campeonatosSincronizadosFirestore,
+    cantidadCampeonatosEnFirestore,
+    rankingClubes,
+    combates,
+  } = useChampionship();
 
   const categoriasConLlaves = Array.from(new Set(combates.map((c) => c.categoriaId))).length;
   const combatesEnCurso = combates.filter((c) => c.estado === 'EN_CURSO').length;
@@ -87,8 +93,10 @@ export const ReportesHubView: React.FC = () => {
       <CronogramaTimeline
         compact
         titulo={`Línea de Tiempo del Cronograma • ${campeonato.nombre}`}
-        subtitulo="Fechas oficiales y estado actual del campeonato en tiempo real."
+        subtitulo="Fechas oficiales y estado actual del campeonato sincronizados en tiempo real."
         estado={campeonato.estado}
+        sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
+        actualizadoEn={campeonato.actualizadoEn}
         fechas={{
           fechaConvocatoria: campeonato.fechaConvocatoria,
           fechaInicioInscripcion: campeonato.fechaInicioInscripcion,
