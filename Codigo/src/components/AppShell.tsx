@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Navbar } from '@/components/Navbar';
 import { LoginScreen } from '@/components/auth/LoginScreen';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { ModuloSistema } from '@/lib/firebase/authService';
+import { ModuloSistema, obtenerEtiquetaRol } from '@/lib/firebase/authService';
 import { ShieldAlert } from 'lucide-react';
 
 interface AppShellProps {
@@ -42,7 +42,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
             <h3 className="text-xl font-bold text-white">Módulo Restringido</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Tu perfil actual (<strong className="text-amber-400">{usuarioActual.rol}</strong>) no tiene privilegios para acceder a este módulo según la matriz de seguridad de la ADTKDLP.
+              Tu perfil actual (<strong className="text-amber-400">{obtenerEtiquetaRol(usuarioActual.rol)}</strong>) no tiene privilegios para acceder a este módulo según la matriz de seguridad de la ADTKDLP.
             </p>
             {mensajeRestriccion && (
               <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] text-slate-400">

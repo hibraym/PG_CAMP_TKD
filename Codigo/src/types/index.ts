@@ -32,7 +32,7 @@ export type DivisionPesoNombre =
   | 'LIBRE';
 
 export type RolUsuario = 
-  | 'PRESIDENTE'                   // Organizador / ADTKDLP: Acceso total a todos los módulos
+  | 'ADMINISTRADOR'                // Administrador: Acceso total a todos los módulos
   | 'INSTRUCTOR'                   // Entrenador / Club: Solo inscripción de atletas de su club
   | 'ASISTENTE_TECNICO_JUEZ'       // Mesa de Tatami: Solo registro y actualización de resultados
   | 'ASISTENTE_TECNICO_INSPECCION' // Pesaje y Equipamiento: Solo pesaje oficial y chequeo de equipo
@@ -41,6 +41,10 @@ export type RolUsuario =
 export interface Usuario {
   id: string;
   nombreVisible: string;
+  primerNombre?: string;
+  segundoNombre?: string;
+  apellidoPaterno?: string;
+  apellidoMaterno?: string;
   correo: string;
   rol: RolUsuario;
   clubId?: string;
@@ -52,6 +56,9 @@ export interface AsociacionMunicipal {
   id: string;
   nombre: string;
   municipio: string;
+  siglas?: string;
+  correo?: string;
+  celular?: string;
 }
 
 export interface Club {
@@ -83,7 +90,32 @@ export interface Competidor {
   pesoDeclaradoKg: number;
 }
 
-export type FaseCampeonato = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export const TOTAL_FASES_CAMPEONATO = 9;
+export type FaseCampeonato = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+export type EstadoCampeonato =
+  | 'INSCRIPCIONES_ABIERTAS'
+  | 'CONGRESILLO'
+  | 'CONGRESILLO_POOMSAE'
+  | 'PESAJE'
+  | 'EN_CURSO'
+  | 'FINALIZADO';
+
+export type ClaveFaseCronograma =
+  | 'inscripciones'
+  | 'congresilloKyorugui'
+  | 'congresilloPoomsae'
+  | 'pesaje'
+  | 'evento';
+
+export interface RangoFaseCronograma {
+  fechaInicio: string; // YYYY-MM-DD
+  horaInicio: string;  // HH:mm (24h)
+  fechaFin: string;    // YYYY-MM-DD
+  horaFin: string;     // HH:mm (24h)
+}
+
+export type CronogramaFasesCampeonato = Record<ClaveFaseCronograma, RangoFaseCronograma>;
 
 export type ModoInspeccion = 'GLOBAL' | 'POR_AREA';
 
@@ -100,12 +132,17 @@ export interface HitoLineaTiempo {
   id: string;
   titulo: string;
   fecha: string;
-  estadoAsociado: Campeonato['estado'];
+  fechaInicio?: string;
+  horaInicio?: string;
+  fechaFin?: string;
+  horaFin?: string;
+  linkReunion?: string;
+  estadoAsociado: EstadoCampeonato;
   estadoNodo: EstadoNodoLineaTiempo;
 }
 
 export interface LineaTiempoCampeonato {
-  estadoActual: Campeonato['estado'];
+  estadoActual: EstadoCampeonato;
   faseActual: FaseCampeonato;
   porcentajeAvance: number;
   hitos: HitoLineaTiempo[];
@@ -118,12 +155,15 @@ export interface Campeonato {
   fecha: string; // Fecha inicial del evento (y referencia de cálculo de edad)
   fechaFinEvento?: string; // Fecha fin del evento
   lugar: string; // Ej: "Coliseo Cerrado Julio Borelli Viterito"
-  estado: 'CONVOCATORIA' | 'INSCRIPCIONES_ABIERTAS' | 'CONGRESILLO' | 'PESAJE' | 'EN_CURSO' | 'FINALIZADO';
-  fechaConvocatoria?: string; // Fecha de publicación de la convocatoria
+  estado: EstadoCampeonato;
   fechaInicioInscripcion: string; // Fecha inicio de inscripciones
   fechaFinInscripcion: string; // Fecha fin de inscripciones
-  fechaCongresillo?: string; // Fecha de congresillo técnico
+  fechaCongresillo?: string; // Fecha de Congresillo Kyorugui
+  fechaCongresilloPoomsae?: string; // Fecha de Congresillo de Poomsae
+  linkCongresilloKyorugui?: string; // Link de reunión (Google Meet / Zoom) para Congresillo Kyorugui
+  linkCongresilloPoomsae?: string; // Link de reunión (Google Meet / Zoom) para Congresillo de Poomsae
   fechaPesaje?: string; // Fecha de pesaje oficial
+  cronogramaFases?: CronogramaFasesCampeonato; // Fecha y hora de inicio y fin por cada fase
   numeroTatamis: number; // Áreas de competencia simultáneas
   intentosPesajeMax: number; // Número máximo de intentos de pesaje permitidos en báscula
   faseActual?: FaseCampeonato;
@@ -277,4 +317,19 @@ export interface RankingClub {
   medallasPlata: number;
   medallasBronce: number;
   puntosTotales: number; // Oro: 15 pts, Plata: 7 pts, Bronce: 3 pts
+}
+
+export interface SorteoFormasCategoria {
+  categoriaClave: string;
+  categoriaTitulo: string;
+  modalidad: Modalidad;
+  rangoEdad: RangoEdad;
+  rangoEdadTexto: string;
+  genero: Genero;
+  categoriaGrado: CategoriaGrado;
+  formasDisponibles: string[];
+  formasSorteadas: string[];
+  cantidadFormas: 1 | 2;
+  fechaHoraSorteo: string; // ISO timestamp
+  sorteadoPor: string;
 }

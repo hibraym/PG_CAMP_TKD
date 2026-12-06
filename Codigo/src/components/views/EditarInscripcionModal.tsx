@@ -22,6 +22,8 @@ interface EditarInscripcionModalProps {
   atleta: Competidor;
   clubes: Club[];
   fechaEvento: string;
+  etiquetaContexto?: string;
+  permitirCambiarModalidad?: boolean;
   onCerrar: () => void;
   onGuardar: (inscripcionId: string, datos: DatosEdicionInscripcion) => { exito: boolean; mensaje: string };
 }
@@ -38,6 +40,8 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
   atleta,
   clubes,
   fechaEvento,
+  etiquetaContexto = 'Fase Congresillo (Kyorugui / Poomsae) • Exclusivo Administrador',
+  permitirCambiarModalidad = true,
   onCerrar,
   onGuardar,
 }) => {
@@ -56,18 +60,18 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
   const [fechaNacimiento, setFechaNacimiento] = useState(atleta.fechaNacimiento);
   const [genero, setGenero] = useState<Genero>(atleta.genero);
   const [gradoCinturon, setGradoCinturon] = useState(atleta.gradoCinturon);
-  const [pesoInput, setPesoInput] = useState(
-    String(inscripcion.pesoDeclarado || atleta.pesoDeclaradoKg)
-  );
+  const pesoInicial = inscripcion.pesoDeclarado || atleta.pesoDeclaradoKg || 0;
+  const [pesoInput, setPesoInput] = useState(pesoInicial > 0 ? String(pesoInicial) : '');
   const [ci, setCi] = useState(atleta.ci === 'S/N' ? '' : atleta.ci);
   const [email, setEmail] = useState(atleta.email);
   const [estado, setEstado] = useState<EstadoInscripcion>(inscripcion.estado);
   const [observaciones, setObservaciones] = useState(inscripcion.observaciones || '');
   const [error, setError] = useState<string | null>(null);
 
-  const modalidad: Modalidad = inscripcion.categoriaId.toUpperCase().startsWith('POOMSAE_')
+  const modalidadInicial: Modalidad = inscripcion.categoriaId.toUpperCase().includes('POOMSAE')
     ? 'POOMSAE'
     : 'KYORUGUI';
+  const [modalidad, setModalidad] = useState<Modalidad>(modalidadInicial);
 
   const pesoNumerico = parseFloat(pesoInput.replace(',', '.'));
 
@@ -93,8 +97,8 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
       return;
     }
 
-    if (!Number.isFinite(pesoNumerico) || pesoNumerico <= 0) {
-      setError('Ingrese un peso válido mayor a 0 kg.');
+    if (modalidad === 'KYORUGUI' && (!Number.isFinite(pesoNumerico) || pesoNumerico <= 0)) {
+      setError('Ingrese un peso válido mayor a 0 kg para Kyorugui.');
       return;
     }
 
@@ -105,6 +109,7 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
 
     const res = onGuardar(inscripcion.id, {
       clubId,
+      modalidad,
       nombre: nombreCompleto,
       primerNombre: primerNombre.trim(),
       segundoNombre: segundoNombre.trim() || undefined,
@@ -116,7 +121,7 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
       fechaNacimiento,
       genero,
       gradoCinturon,
-      pesoDeclaradoKg: pesoNumerico,
+      pesoDeclaradoKg: Number.isFinite(pesoNumerico) ? pesoNumerico : 0,
       estado,
       observaciones: observaciones.trim() || undefined,
     });
@@ -141,7 +146,7 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
           <div>
             <div className="inline-flex items-center space-x-1.5 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 mb-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Fase Congresillo • Exclusivo Administrador</span>
+              <span>{etiquetaContexto}</span>
             </div>
             <h3 className="text-lg font-black text-white">
               Editar Inscripción de Atleta
@@ -223,29 +228,45 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">
-                Fecha de Nacimiento *
-              </label>
-              <DatePickerCalendar
-                required
-                value={fechaNacimiento}
-                onChange={setFechaNacimiento}
-                minYear={1940}
-                maxYear={new Date().getFullYear()}
-                ariaLabel="Fecha de Nacimiento"
-              />
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Fecha de Nacimiento *
+                </label>
+                <DatePickerCalendar
+                  required
+                  value={fechaNacimiento}
+                  onChange={setFechaNacimiento}
+                  minYear={1940}
+                  maxYear={Math.max(
+                    new Date().getFullYear(),
+                    Number(fechaEvento.slice(0, 4)) || new Date().getFullYear()
+                  )}
+                  ariaLabel="Fecha de Nacimiento"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1" title={`Calculada al inicio del evento (${fechaEvento})`}>
+                  Edad (Inicio)
+                </label>
+                <div className="w-full bg-emerald-950/50 border border-emerald-800/70 rounded-lg px-2 py-2 text-emerald-300 font-bold text-center">
+                  {fechaNacimiento ? `${clasificacionPrevia.edadCalculada} años` : '--'}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Peso (Kg) *</label>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Peso (Kg) {modalidad === 'KYORUGUI' ? '*' : '(Opcional)'}
+                </label>
                 <input
                   type="number"
                   step="0.1"
-                  min={10}
+                  min={modalidad === 'KYORUGUI' ? 10 : 0}
                   max={200}
-                  required
+                  required={modalidad === 'KYORUGUI'}
+                  placeholder={modalidad === 'KYORUGUI' ? 'Ej. 51.5' : 'No obligatorio en Poomsae'}
                   value={pesoInput}
                   onChange={(e) => setPesoInput(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
@@ -264,6 +285,20 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {permitirCambiarModalidad && (
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Modalidad *</label>
+                <select
+                  value={modalidad}
+                  onChange={(e) => setModalidad(e.target.value as Modalidad)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-semibold focus:outline-none focus:border-fuchsia-500"
+                >
+                  <option value="KYORUGUI">KYORUGUI (Combate)</option>
+                  <option value="POOMSAE">POOMSAE (Formas)</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">Grado de Cinturón *</label>
@@ -346,7 +381,7 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
                 type="text"
                 value={observaciones}
                 onChange={(e) => setObservaciones(e.target.value)}
-                placeholder="Ej. Reubicación de peso aprobada en Congresillo Técnico..."
+                placeholder="Ej. Reubicación aprobada en Congresillo Kyorugui / Poomsae..."
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
               />
             </div>
@@ -362,7 +397,7 @@ export const EditarInscripcionModal: React.FC<EditarInscripcionModalProps> = ({
               {clasificacionPrevia.descripcionCategoria}
             </p>
             <p className="text-[11px] text-slate-400">
-              Edad al evento ({fechaEvento}):{' '}
+              Edad al inicio del evento ({fechaEvento}):{' '}
               <strong className="text-slate-200">{clasificacionPrevia.edadCalculada} años</strong> |{' '}
               Rango: {clasificacionPrevia.rangoEdadTexto}
             </p>

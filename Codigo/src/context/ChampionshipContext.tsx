@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
 import { 
   Campeonato, 
   Club, 
@@ -21,16 +21,27 @@ import {
   Genero,
   RangoEdad,
   CategoriaGrado,
-  DivisionPesoNombre,
   FaseCampeonato,
-  ConfiguracionAsignaciones
+  TOTAL_FASES_CAMPEONATO,
+  ConfiguracionAsignaciones,
+  SorteoFormasCategoria
 } from '@/types';
+import {
+  obtenerFormasObligatoriasPorCategoria,
+  sortearFormasAleatorias,
+} from '@/core/rules/poomsaeEngine';
+import {
+  crearCronogramaPorDefecto,
+  ESTADO_POR_FASE_CAMPEONATO,
+  FASE_POR_ESTADO_CAMPEONATO,
+  obtenerCronogramaDesdeCampeonato,
+  sincronizarCamposPlanosDesdeCronograma,
+} from '@/lib/cronogramaFases';
 import { 
   CAMPEONATO_ACTUAL, 
   CLUBES_INICIALES, 
   ATLETAS_INICIALES,
   ASOCIACIONES_INICIALES,
-  CATEGORIAS_INICIALES,
   obtenerFechaActualIso,
 } from '@/lib/mockData';
 import {
@@ -38,7 +49,9 @@ import {
   evaluarPermisoEdicionCongresillo,
 } from '@/lib/inscripcionValidation';
 import {
+  calcularEdadAlEvento,
   clasificarCompetidor,
+  construirCatalogoOficialWT,
   estimarFechaNacimientoPorEdad,
   obtenerRangoPesoInicial,
   evaluarPesoEnRangoInicial,
@@ -49,21 +62,37 @@ import {
 import { calcularRankingClubes } from '@/core/ranking/rankingCalculator';
 import { auth, esFirebaseConfigurado } from '@/lib/firebase/config';
 import {
-  suscribirCategoriasFirestore,
-  guardarCategoriaFirestore,
-  actualizarCategoriaFirestore,
-  eliminarCategoriaFirestore,
-  migrarCategoriasAFirestore,
-  construirCatalogoOficialWT,
-} from '@/lib/firebase/categoriasService';
-import {
   suscribirCampeonatosFirestore,
   suscribirCampeonatoActivoFirestore,
   guardarCampeonatoFirestore,
   guardarCampeonatoActivoFirestore,
   migrarCampeonatosAFirestore,
   construirLineaTiempo,
+  diagnosticarCampeonatoFirestore,
 } from '@/lib/firebase/campeonatosService';
+import {
+  suscribirClubesFirestore,
+  guardarClubFirestore,
+  eliminarClubFirestore,
+  suscribirMunicipiosFirestore,
+  guardarMunicipioFirestore,
+  eliminarMunicipioFirestore,
+  migrarMunicipiosAFirestore,
+  suscribirUsuariosFirestore,
+  guardarUsuarioFirestore,
+  eliminarUsuarioFirestore,
+  suscribirCompetidoresFirestore,
+  suscribirInscripcionesFirestore,
+  guardarInscripcionFirestore,
+  guardarAtletasEInscripcionesFirestore,
+  eliminarInscripcionYCompetidorFirestore,
+  suscribirCombatesFirestore,
+  guardarCombatesFirestore,
+  reemplazarCombatesCategoriaFirestore,
+} from '@/lib/firebase/entidadesService';
+import {
+  componerNombreUsuario,
+} from '@/lib/usuarioNombre';
 import { 
   USUARIOS_DEMO, 
   ModuloSistema, 
@@ -75,7 +104,8 @@ import {
   escucharEstadoAuth,
   cerrarSesionFirebase,
   resolverActorPorEmail,
-  traducirErrorFirebase
+  traducirErrorFirebase,
+  diagnosticarPermisoUsuarioFirestore,
 } from '@/lib/firebase/authService';
 
 export interface DatosInscripcionCompetidor {
@@ -94,6 +124,7 @@ export interface DatosInscripcionCompetidor {
   pesoDeclaradoKg: number;
   clubId: string;
   modalidad?: Modalidad;
+  modalidades?: Modalidad[];
 }
 
 export interface DatosEdicionInscripcion {
@@ -110,6 +141,7 @@ export interface DatosEdicionInscripcion {
   gradoCinturon: string;
   pesoDeclaradoKg: number;
   clubId: string;
+  modalidad?: Modalidad;
   estado?: EstadoInscripcion;
   observaciones?: string;
 }
@@ -124,6 +156,8 @@ interface ChampionshipContextType {
   firebaseAuthActivo: boolean;
   firebaseAuthEmail: string | null;
   errorSyncCampeonatos: string | null;
+  atletasSincronizadosFirestore: boolean;
+  errorSyncAtletas: string | null;
   iniciarSesionEmailPassword: (email: string, password: string) => Promise<{ exito: boolean; mensaje?: string }>;
   registrarNuevoUsuario: (email: string, password: string, nombre: string, rol: RolUsuario, clubId?: string) => Promise<{ exito: boolean; mensaje?: string }>;
   recuperarContrasena: (email: string) => Promise<{ exito: boolean; mensaje?: string }>;
@@ -136,9 +170,8 @@ interface ChampionshipContextType {
   setVistaActiva: (vista: string) => void;
   
   municipios: AsociacionMunicipal[];
+  municipiosSincronizadosFirestore: boolean;
   categorias: CategoriaCompetencia[];
-  categoriasSincronizadasFirestore: boolean;
-  cantidadCategoriasEnFirestore: number;
   campeonatosSincronizadosFirestore: boolean;
   cantidadCampeonatosEnFirestore: number;
   clubes: Club[];
@@ -148,8 +181,9 @@ interface ChampionshipContextType {
   pesajes: Record<string, AcreditacionPesaje>;
   inspecciones: Record<string, InspeccionEquipo>;
   combates: Combate[];
+  sorteosFormas: Record<string, SorteoFormasCategoria>;
   
-  // Acciones exclusivas del Administrador (Presidente ADTKDLP)
+  // Acciones exclusivas del Administrador
   actualizarCampeonato: (datos: Partial<Campeonato>) => Promise<{ exito: boolean; mensaje: string; guardadoEnFirestore?: boolean }>;
   agregarCampeonato: (datos: Omit<Campeonato, 'id'>) => Promise<{ exito: boolean; mensaje: string; guardadoEnFirestore?: boolean }>;
   seleccionarCampeonato: (campeonatoId: string) => Promise<void>;
@@ -159,24 +193,25 @@ interface ChampionshipContextType {
   corregirPesoInscripcion: (inscripcionId: string, nuevoPesoKg: number) => { exito: boolean; mensaje: string };
   editarInscripcionAtleta: (inscripcionId: string, datos: DatosEdicionInscripcion) => { exito: boolean; mensaje: string };
   eliminarInscripcionAtleta: (inscripcionId: string) => { exito: boolean; mensaje: string };
-
-  agregarMunicipio: (datos: { nombre: string; municipio: string }) => { exito: boolean; mensaje: string };
-  editarMunicipio: (municipioId: string, datos: { nombre: string; municipio: string }) => { exito: boolean; mensaje: string };
-  eliminarMunicipio: (municipioId: string) => { exito: boolean; mensaje: string };
-
-  agregarCategoria: (datos: {
+  ajustarDatosAtletaAdmin: (inscripcionId: string, datos: DatosEdicionInscripcion) => { exito: boolean; mensaje: string };
+  eliminarInscripcionAdmin: (inscripcionId: string) => { exito: boolean; mensaje: string };
+  sortearFormasCategoria: (params: {
+    categoriaClave: string;
+    categoriaTitulo: string;
     modalidad: Modalidad;
-    genero: Genero;
     rangoEdad: RangoEdad;
+    rangoEdadTexto: string;
+    genero: Genero;
     categoriaGrado: CategoriaGrado;
-    nombreDivisionPeso?: DivisionPesoNombre;
-    pesoMinKg?: number;
-    pesoMaxKg?: number;
-    descripcion: string;
-  }) => Promise<{ exito: boolean; mensaje: string }>;
-  actualizarCategoria: (categoria: CategoriaCompetencia) => Promise<{ exito: boolean; mensaje: string }>;
-  eliminarCategoria: (categoriaId: string) => Promise<{ exito: boolean; mensaje: string }>;
-  migrarCatalogoCategoriasFirestore: (incluirCatalogoCompletoWT?: boolean) => Promise<{ exito: boolean; mensaje: string }>;
+    cantidadFormas?: 1 | 2;
+    formasPersonalizadas?: string[];
+  }) => { exito: boolean; mensaje: string; sorteo?: SorteoFormasCategoria };
+  limpiarSorteoFormasCategoria: (categoriaClave: string) => { exito: boolean; mensaje: string };
+
+  agregarMunicipio: (datos: { nombre: string; municipio: string; siglas?: string; correo?: string; celular?: string }) => { exito: boolean; mensaje: string };
+  editarMunicipio: (municipioId: string, datos: { nombre: string; municipio: string; siglas?: string; correo?: string; celular?: string }) => { exito: boolean; mensaje: string };
+  eliminarMunicipio: (municipioId: string) => { exito: boolean; mensaje: string };
+  migrarMunicipiosFirestore: () => Promise<{ exito: boolean; mensaje: string }>;
 
   agregarClub: (datos: {
     nombre: string;
@@ -184,6 +219,7 @@ interface ChampionshipContextType {
     entrenadorNombre: string;
     email: string;
     telefonoContacto: string;
+    entrenadorUsuarioId?: string;
   }) => { exito: boolean; mensaje: string };
   editarClub: (
     clubId: string,
@@ -193,13 +229,18 @@ interface ChampionshipContextType {
       entrenadorNombre: string;
       email: string;
       telefonoContacto: string;
+      entrenadorUsuarioId?: string;
     }
   ) => { exito: boolean; mensaje: string };
   eliminarClub: (clubId: string) => { exito: boolean; mensaje: string };
   toggleEstadoClub: (clubId: string) => { exito: boolean; mensaje: string };
 
   registrarUsuarioDesdeAdmin: (datos: {
-    nombre: string;
+    nombre?: string;
+    primerNombre?: string;
+    segundoNombre?: string;
+    apellidoPaterno?: string;
+    apellidoMaterno?: string;
     email: string;
     rol: RolUsuario;
     clubId?: string;
@@ -209,7 +250,11 @@ interface ChampionshipContextType {
   editarUsuario: (
     usuarioId: string,
     datos: {
-      nombreVisible: string;
+      nombreVisible?: string;
+      primerNombre?: string;
+      segundoNombre?: string;
+      apellidoPaterno?: string;
+      apellidoMaterno?: string;
       correo: string;
       rol: RolUsuario;
       clubId?: string;
@@ -286,11 +331,12 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
               ...c,
               fecha: hoy,
               fechaFinEvento: hoy,
-              fechaConvocatoria: hoy,
               fechaInicioInscripcion: hoy,
               fechaFinInscripcion: hoy,
               fechaCongresillo: hoy,
+              fechaCongresilloPoomsae: hoy,
               fechaPesaje: hoy,
+              cronogramaFases: crearCronogramaPorDefecto(hoy),
             }
           : c
       )
@@ -305,22 +351,107 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(null);
   const [firebaseAuthEmail, setFirebaseAuthEmail] = useState<string | null>(null);
   const [errorSyncCampeonatos, setErrorSyncCampeonatos] = useState<string | null>(null);
+  const [atletasSincronizadosFirestore, setAtletasSincronizadosFirestore] = useState<boolean>(false);
+  const [errorSyncAtletas, setErrorSyncAtletas] = useState<string | null>(null);
   const firebaseConfigurado = esFirebaseConfigurado();
   const firebaseAuthActivo = Boolean(firebaseConfigurado && firebaseAuthUid);
   
   const [municipios, setMunicipios] = useState<AsociacionMunicipal[]>(ASOCIACIONES_INICIALES);
-  const [categorias, setCategorias] = useState<CategoriaCompetencia[]>(CATEGORIAS_INICIALES);
-  const [categoriasSincronizadasFirestore, setCategoriasSincronizadasFirestore] = useState<boolean>(false);
-  const [cantidadCategoriasEnFirestore, setCantidadCategoriasEnFirestore] = useState<number>(0);
+  const [municipiosSincronizadosFirestore, setMunicipiosSincronizadosFirestore] = useState<boolean>(false);
+  // Categorías reglamentarias oficiales WT / FBT derivadas directamente del motor de reglas (sin Firestore)
+  const categorias = useMemo<CategoriaCompetencia[]>(
+    () => construirCatalogoOficialWT(campeonato.id),
+    [campeonato.id]
+  );
   const [campeonatosSincronizadosFirestore, setCampeonatosSincronizadosFirestore] = useState<boolean>(false);
   const [cantidadCampeonatosEnFirestore, setCantidadCampeonatosEnFirestore] = useState<number>(0);
   const [clubes, setClubes] = useState<Club[]>(CLUBES_INICIALES);
   const [usuarios, setUsuarios] = useState<Usuario[]>(USUARIOS_DEMO);
   const [competidores, setCompetidores] = useState<Competidor[]>(ATLETAS_INICIALES);
+  const clubesRef = useRef<Club[]>(clubes);
+  const competidoresRef = useRef<Competidor[]>(competidores);
+  clubesRef.current = clubes;
+  competidoresRef.current = competidores;
   const [inscripciones, setInscripciones] = useState<Inscripcion[]>([]);
   const [pesajes, setPesajes] = useState<Record<string, AcreditacionPesaje>>({});
   const [inspecciones, setInspecciones] = useState<Record<string, InspeccionEquipo>>({});
   const [combates, setCombates] = useState<Combate[]>([]);
+  const [sorteosFormasPorCampeonato, setSorteosFormasPorCampeonato] = useState<
+    Record<string, Record<string, SorteoFormasCategoria>>
+  >({});
+
+  // Vistas estrictamente aisladas al campeonato activo: nunca mezcla competidores, inscripciones ni resultados entre campeonatos
+  const inscripcionesDelCampeonato = useMemo(
+    () => inscripciones.filter((i) => i.campeonatoId === campeonato.id),
+    [inscripciones, campeonato.id]
+  );
+
+  const idsInscripcionesDelCampeonato = useMemo(
+    () => new Set(inscripcionesDelCampeonato.map((i) => i.id)),
+    [inscripcionesDelCampeonato]
+  );
+
+  const idsCompetidoresDelCampeonato = useMemo(
+    () => new Set(inscripcionesDelCampeonato.map((i) => i.competidorId)),
+    [inscripcionesDelCampeonato]
+  );
+
+  const competidoresDelCampeonato = useMemo(
+    () => competidores.filter((c) => idsCompetidoresDelCampeonato.has(c.id)),
+    [competidores, idsCompetidoresDelCampeonato]
+  );
+
+  const combatesDelCampeonato = useMemo(
+    () => combates.filter((c) => c.campeonatoId === campeonato.id),
+    [combates, campeonato.id]
+  );
+
+  const idsCombatesDelCampeonato = useMemo(
+    () => new Set(combatesDelCampeonato.map((c) => c.id)),
+    [combatesDelCampeonato]
+  );
+
+  const pesajesDelCampeonato = useMemo(() => {
+    const filtrado: Record<string, AcreditacionPesaje> = {};
+    Object.entries(pesajes).forEach(([inscId, val]) => {
+      if (idsInscripcionesDelCampeonato.has(inscId)) {
+        filtrado[inscId] = val;
+      }
+    });
+    return filtrado;
+  }, [pesajes, idsInscripcionesDelCampeonato]);
+
+  const inspeccionesDelCampeonato = useMemo(() => {
+    const filtrado: Record<string, InspeccionEquipo> = {};
+    Object.entries(inspecciones).forEach(([key, val]) => {
+      if (
+        idsInscripcionesDelCampeonato.has(val.inscripcionId) ||
+        idsCombatesDelCampeonato.has(val.combateId)
+      ) {
+        filtrado[key] = val;
+      }
+    });
+    return filtrado;
+  }, [inspecciones, idsInscripcionesDelCampeonato, idsCombatesDelCampeonato]);
+
+  // Cargar sorteos de formas guardados en localStorage para el campeonato activo
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const claveStorage = `tkd_sorteos_formas_${campeonato.id}`;
+      const raw = window.localStorage.getItem(claveStorage);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, SorteoFormasCategoria>;
+        if (parsed && typeof parsed === 'object') {
+          setSorteosFormasPorCampeonato(prev => ({ ...prev, [campeonato.id]: parsed }));
+        }
+      }
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, [campeonato.id]);
+
+  const sorteosFormas = sorteosFormasPorCampeonato[campeonato.id] || {};
 
   // Escuchar estado de sesión en tiempo real de Firebase Auth (persistencia)
   useEffect(() => {
@@ -329,7 +460,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       if (activo) setCargandoAuth(false);
     }, 1200);
 
-    const desuscribir = escucharEstadoAuth(clubes, competidores, (usuario) => {
+    const desuscribir = escucharEstadoAuth(clubesRef.current, competidoresRef.current, (usuario) => {
       if (!activo) return;
       clearTimeout(fallbackTimer);
       if (usuario) {
@@ -349,30 +480,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       clearTimeout(fallbackTimer);
       desuscribir();
     };
-  }, [clubes, competidores]);
-
-  // Suscripción en tiempo real a /categorias en Cloud Firestore cuando hay usuario autenticado en Firebase Auth
-  useEffect(() => {
-    if (!sesionIniciada || !firebaseConfigurado || !firebaseAuthUid || !auth?.currentUser) {
-      setCategoriasSincronizadasFirestore(false);
-      return;
-    }
-
-    const desuscribirCategorias = suscribirCategoriasFirestore(
-      (listaFirestore) => {
-        setCategoriasSincronizadasFirestore(true);
-        setCantidadCategoriasEnFirestore(listaFirestore.length);
-        if (listaFirestore.length > 0) {
-          setCategorias(listaFirestore);
-        }
-      },
-      () => {
-        setCategoriasSincronizadasFirestore(false);
-      }
-    );
-
-    return () => desuscribirCategorias();
-  }, [sesionIniciada, firebaseConfigurado, firebaseAuthUid, usuarioActual.id]);
+  }, []);
 
   // Suscripción en tiempo real a /campeonatos y /configuracion/campeonato_activo en Cloud Firestore
   useEffect(() => {
@@ -411,6 +519,78 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       desuscribirActivo();
     };
   }, [sesionIniciada, firebaseConfigurado, firebaseAuthUid, usuarioActual.id]);
+
+  // Suscripción en tiempo real a /clubes, /asociaciones, /usuarios, /competidores e /inscripciones en Cloud Firestore
+  useEffect(() => {
+    if (!sesionIniciada || !firebaseConfigurado || !firebaseAuthUid || !auth?.currentUser) {
+      setMunicipiosSincronizadosFirestore(false);
+      setAtletasSincronizadosFirestore(false);
+      setErrorSyncAtletas(null);
+      return;
+    }
+
+    // /clubes: la fuente de verdad es siempre Firestore (si se elimina un club, no vuelve a aparecer)
+    const desuscribirClubes = suscribirClubesFirestore((listaFirestore) => {
+      setClubes(listaFirestore);
+    });
+
+    // /asociaciones (municipios): la fuente de verdad es siempre Firestore (eliminaciones permanentes)
+    const desuscribirMunicipios = suscribirMunicipiosFirestore(
+      (listaFirestore) => {
+        setMunicipiosSincronizadosFirestore(true);
+        setMunicipios(listaFirestore);
+      },
+      () => {
+        setMunicipiosSincronizadosFirestore(false);
+      }
+    );
+
+    // /competidores e /inscripciones: fuente de verdad en Cloud Firestore en tiempo real
+    const desuscribirCompetidores = suscribirCompetidoresFirestore(
+      (listaFirestore) => {
+        setAtletasSincronizadosFirestore(true);
+        setErrorSyncAtletas(null);
+        setCompetidores(listaFirestore);
+      },
+      (err) => {
+        setAtletasSincronizadosFirestore(false);
+        setErrorSyncAtletas(err?.message || 'Error al sincronizar /competidores en Firestore');
+      }
+    );
+
+    const desuscribirInscripciones = suscribirInscripcionesFirestore(
+      (listaFirestore) => {
+        setInscripciones(listaFirestore);
+      },
+      (err) => {
+        setErrorSyncAtletas(err?.message || 'Error al sincronizar /inscripciones en Firestore');
+      }
+    );
+
+    // /combates: llaves y resultados persistidos por campeonatoId en Firestore
+    const desuscribirCombates = suscribirCombatesFirestore((listaFirestore) => {
+      setCombates(listaFirestore);
+    });
+
+    // /usuarios: solo el Administrador tiene permiso de listar todos los documentos en firestore.rules
+    let desuscribirUsuarios: () => void = () => {};
+    if (usuarioActual.rol === 'ADMINISTRADOR') {
+      desuscribirUsuarios = suscribirUsuariosFirestore((listaFirestore) => {
+        if (listaFirestore.length > 0) {
+          setUsuarios(listaFirestore);
+        }
+      });
+    }
+
+    return () => {
+      desuscribirClubes();
+      desuscribirMunicipios();
+      desuscribirCompetidores();
+      desuscribirInscripciones();
+      desuscribirCombates();
+      desuscribirUsuarios();
+    };
+  }, [sesionIniciada, firebaseConfigurado, firebaseAuthUid, usuarioActual.id, usuarioActual.rol]);
 
   // Iniciar sesión con Correo y Contraseña en Firebase Authentication
   const iniciarSesionEmailPassword = async (email: string, password: string) => {
@@ -503,6 +683,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     setFirebaseAuthUid(null);
     setFirebaseAuthEmail(null);
     setErrorSyncCampeonatos(null);
+    setErrorSyncAtletas(null);
+    setAtletasSincronizadosFirestore(false);
     setUsuarioActual(USUARIOS_DEMO[4]);
     setSesionIniciada(false);
   };
@@ -511,21 +693,28 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     return verificarPermisoModulo(usuarioActual.rol, modulo);
   };
 
-  // Gestión de Campeonatos y Línea de Tiempo (Exclusivo Administrador / Presidente) — Persistido en Cloud Firestore
+  // Gestión de Campeonatos y Línea de Tiempo (Exclusivo Administrador) — Persistido en Cloud Firestore
   const actualizarCampeonato = async (datos: Partial<Campeonato>) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede modificar el campeonato.' };
     }
-    const fasePorEstado: Record<Campeonato['estado'], FaseCampeonato> = {
-      CONVOCATORIA: 1,
-      INSCRIPCIONES_ABIERTAS: 2,
-      CONGRESILLO: 3,
-      PESAJE: 5,
-      EN_CURSO: 7,
-      FINALIZADO: 8,
-    };
+    const fasePorEstado = FASE_POR_ESTADO_CAMPEONATO;
+    const cronogramaActualizado = datos.cronogramaFases
+      ? obtenerCronogramaDesdeCampeonato({
+          ...campeonato,
+          ...datos,
+          cronogramaFases: datos.cronogramaFases,
+        })
+      : obtenerCronogramaDesdeCampeonato({
+          ...campeonato,
+          ...datos,
+        });
+    const camposPlanos = sincronizarCamposPlanosDesdeCronograma(cronogramaActualizado);
+
     const datosNormalizados: Partial<Campeonato> = {
       ...datos,
+      ...camposPlanos,
+      cronogramaFases: cronogramaActualizado,
       ...(datos.intentosPesajeMax !== undefined
         ? { intentosPesajeMax: Math.max(1, Math.min(10, Math.round(Number(datos.intentosPesajeMax) || 1))) }
         : {}),
@@ -544,8 +733,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     campeonatoActualizado.lineaTiempo = construirLineaTiempo(campeonatoActualizado, ahoraIso);
 
     if (firebaseConfigurado && auth?.currentUser) {
+      let paso = 'campeonatos/' + campeonatoActualizado.id;
       try {
         const guardado = await guardarCampeonatoFirestore(campeonatoActualizado);
+        paso = 'configuracion/campeonato_activo';
         await guardarCampeonatoActivoFirestore(guardado.id, auth.currentUser.uid);
         setCampeonatos(prev => prev.map(c => (c.id === guardado.id ? guardado : c)));
         setErrorSyncCampeonatos(null);
@@ -555,13 +746,21 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
           mensaje: `¡Actualizado correctamente! Fechas, configuración y línea de tiempo guardadas en Cloud Firestore (${guardado.nombre}).`,
         };
       } catch (err: any) {
-        console.error('Error guardando campeonato en Firestore:', err);
+        const diag = await diagnosticarPermisoUsuarioFirestore(auth.currentUser);
+        const diagCamp = await diagnosticarCampeonatoFirestore(campeonatoActualizado);
+        console.error('Error guardando campeonato en Firestore:', {
+          paso,
+          diag,
+          diagCamp,
+          campeonatoId: campeonatoActualizado.id,
+          err,
+        });
         const detalle = err?.code ? `[${err.code}] ${err.message}` : (err?.message || 'Permiso denegado');
-        setErrorSyncCampeonatos(detalle);
+        setErrorSyncCampeonatos(`${paso}: ${detalle} (${diag} | ${diagCamp})`);
         return {
           exito: false,
           guardadoEnFirestore: false,
-          mensaje: `No se pudo actualizar en Firestore (${auth.currentUser.email || auth.currentUser.uid}): ${detalle}`,
+          mensaje: `No se pudo actualizar en Firestore (${auth.currentUser.email || auth.currentUser.uid} • ${paso}): ${detalle} | Diagnóstico: ${diag} | ${diagCamp}`,
         };
       }
     }
@@ -575,14 +774,18 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   };
 
   const agregarCampeonato = async (datos: Omit<Campeonato, 'id'>) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, guardadoEnFirestore: false, mensaje: 'Acceso Denegado: Solo el Administrador puede crear campeonatos.' };
     }
     const ahoraIso = new Date().toISOString();
+    const cronogramaNuevo = obtenerCronogramaDesdeCampeonato(datos);
+    const camposPlanosNuevo = sincronizarCamposPlanosDesdeCronograma(cronogramaNuevo);
     const nuevoCamp: Campeonato = {
       ...datos,
+      ...camposPlanosNuevo,
+      cronogramaFases: cronogramaNuevo,
       id: `CAMP_${Date.now()}`,
-      estado: 'CONVOCATORIA',
+      estado: 'INSCRIPCIONES_ABIERTAS',
       intentosPesajeMax: Math.max(1, Math.min(10, Math.round(Number(datos.intentosPesajeMax) || 2))),
       faseActual: 1,
       asignaciones: datos.asignaciones ?? {
@@ -597,8 +800,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     nuevoCamp.lineaTiempo = construirLineaTiempo(nuevoCamp, ahoraIso);
 
     if (firebaseConfigurado && auth?.currentUser) {
+      let paso = 'campeonatos/' + nuevoCamp.id;
       try {
         const guardado = await guardarCampeonatoFirestore(nuevoCamp);
+        paso = 'configuracion/campeonato_activo';
         await guardarCampeonatoActivoFirestore(guardado.id, auth.currentUser.uid);
         setCampeonatos(prev => [guardado, ...prev.filter(c => c.id !== guardado.id)]);
         setCampeonatoActivoId(guardado.id);
@@ -609,13 +814,15 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
           mensaje: `¡Campeonato "${guardado.nombre}" grabado correctamente en Cloud Firestore con su línea de tiempo!`,
         };
       } catch (err: any) {
-        console.error('Error creando campeonato en Firestore:', err);
+        const diag = await diagnosticarPermisoUsuarioFirestore(auth.currentUser);
+        const diagCamp = await diagnosticarCampeonatoFirestore(nuevoCamp);
+        console.error('Error creando campeonato en Firestore:', { paso, diag, diagCamp, err });
         const detalle = err?.code ? `[${err.code}] ${err.message}` : (err?.message || 'Permiso denegado');
-        setErrorSyncCampeonatos(detalle);
+        setErrorSyncCampeonatos(`${paso}: ${detalle} (${diag} | ${diagCamp})`);
         return {
           exito: false,
           guardadoEnFirestore: false,
-          mensaje: `No se pudo crear el campeonato en Firestore (${auth.currentUser.email || auth.currentUser.uid}): ${detalle}`,
+          mensaje: `No se pudo crear el campeonato en Firestore (${auth.currentUser.email || auth.currentUser.uid} • ${paso}): ${detalle} | Diagnóstico: ${diag} | ${diagCamp}`,
         };
       }
     }
@@ -634,7 +841,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     if (!seleccionado) return;
     setCampeonatoActivoId(campeonatoId);
 
-    if (usuarioActual.rol === 'PRESIDENTE' && firebaseConfigurado && auth?.currentUser) {
+    if (usuarioActual.rol === 'ADMINISTRADOR' && firebaseConfigurado && auth?.currentUser) {
       try {
         await guardarCampeonatoFirestore(seleccionado);
         await guardarCampeonatoActivoFirestore(campeonatoId, auth.currentUser.uid);
@@ -645,7 +852,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   };
 
   const migrarCampeonatosFirestore = async () => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
         mensaje: 'Acceso Denegado: Solo el Administrador puede sincronizar campeonatos con Firestore.',
@@ -680,25 +887,16 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Control de Fases de Desarrollo del Campeonato (Fases 1 a 8) — Sincronizado con Cloud Firestore
+  // Control de Fases de Desarrollo del Campeonato (Fases 1 a 9) — Sincronizado con Cloud Firestore
   const cambiarFaseCampeonato = async (nuevaFase: FaseCampeonato) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede cambiar la fase del campeonato.',
+        mensaje: 'Acceso Denegado: Solo el Administrador puede cambiar la fase del campeonato.',
       };
     }
 
-    const estadoPorFase: Record<FaseCampeonato, Campeonato['estado']> = {
-      1: 'CONVOCATORIA',
-      2: 'INSCRIPCIONES_ABIERTAS',
-      3: 'CONGRESILLO',
-      4: 'CONGRESILLO',
-      5: 'PESAJE',
-      6: 'PESAJE',
-      7: 'EN_CURSO',
-      8: 'FINALIZADO',
-    };
+    const estadoPorFase = ESTADO_POR_FASE_CAMPEONATO;
 
     const ahoraIso = new Date().toISOString();
     const campeonatoActualizado: Campeonato = {
@@ -710,21 +908,31 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     campeonatoActualizado.lineaTiempo = construirLineaTiempo(campeonatoActualizado, ahoraIso);
 
     if (firebaseConfigurado && auth?.currentUser) {
+      let paso = 'campeonatos/' + campeonatoActualizado.id;
       try {
         await guardarCampeonatoFirestore(campeonatoActualizado);
+        paso = 'configuracion/campeonato_activo';
         await guardarCampeonatoActivoFirestore(campeonatoActualizado.id, auth.currentUser.uid);
         setCampeonatos(prev =>
           prev.map(c => (c.id === campeonatoActualizado.id ? campeonatoActualizado : c))
         );
         return {
           exito: true,
-          mensaje: `El campeonato pasó oficialmente a la Fase ${nuevaFase} de 8 y la línea de tiempo se actualizó en línea en Firestore.`,
+          mensaje: `El campeonato pasó oficialmente a la Fase ${nuevaFase} de ${TOTAL_FASES_CAMPEONATO} y la línea de tiempo se actualizó en línea en Firestore.`,
         };
       } catch (err: any) {
-        console.error('Error actualizando fase en Firestore:', err);
+        const diag = await diagnosticarPermisoUsuarioFirestore(auth.currentUser);
+        const diagCamp = await diagnosticarCampeonatoFirestore(campeonatoActualizado);
+        console.error('Error actualizando fase en Firestore:', {
+          paso,
+          diag,
+          diagCamp,
+          campeonatoId: campeonatoActualizado.id,
+          err,
+        });
         return {
           exito: false,
-          mensaje: `Error al actualizar fase en Firestore: ${err?.message || 'Permiso denegado.'}`,
+          mensaje: `Error al actualizar fase en Firestore (${paso}): ${err?.message || 'Permiso denegado.'} | Diagnóstico: ${diag} | ${diagCamp}`,
         };
       }
     }
@@ -735,13 +943,13 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
 
     return {
       exito: true,
-      mensaje: `El campeonato pasó oficialmente a la Fase ${nuevaFase} de 8.`,
+      mensaje: `El campeonato pasó oficialmente a la Fase ${nuevaFase} de ${TOTAL_FASES_CAMPEONATO}.`,
     };
   };
 
   // Fase 6: Asignación de jueces por área e inspección (global o por área) — Sincronizado con Cloud Firestore
   const actualizarAsignacionesAreas = async (config: ConfiguracionAsignaciones) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
         mensaje: 'Acceso Denegado: Solo el Administrador puede asignar asistentes técnicos y de inspección.',
@@ -802,8 +1010,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       return { exito: false, mensaje: 'Ingrese un peso válido mayor a 0 kg.' };
     }
 
-    const insc = inscripciones.find(i => i.id === inscripcionId);
-    if (!insc) return { exito: false, mensaje: 'Inscripción no encontrada.' };
+    const insc = inscripciones.find(
+      i => i.id === inscripcionId && i.campeonatoId === campeonato.id
+    );
+    if (!insc) return { exito: false, mensaje: 'Inscripción no encontrada en el campeonato activo.' };
 
     const atleta = competidores.find(c => c.id === insc.competidorId);
     if (!atleta) return { exito: false, mensaje: 'Competidor no encontrado.' };
@@ -833,21 +1043,33 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
         ? `POOMSAE_${clasificacion.rangoEdad}`
         : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`;
 
+    const atletaActualizado: Competidor = {
+      ...atleta,
+      pesoDeclaradoKg: nuevoPesoKg,
+      edad: clasificacion.edadCalculada,
+    };
+    const inscActualizada: Inscripcion = {
+      ...insc,
+      pesoDeclarado: nuevoPesoKg,
+      categoriaId: nuevaCatId,
+      observaciones: `Ajustado en Congresillo: ${clasificacion.descripcionCategoria}`,
+    };
+
     setCompetidores(prev =>
-      prev.map(c => (c.id === atleta.id ? { ...c, pesoDeclaradoKg: nuevoPesoKg } : c))
+      prev.map(c => (c.id === atleta.id ? atletaActualizado : c))
     );
     setInscripciones(prev =>
-      prev.map(i =>
-        i.id === inscripcionId
-          ? {
-              ...i,
-              pesoDeclarado: nuevoPesoKg,
-              categoriaId: nuevaCatId,
-              observaciones: `Ajustado en Congresillo: ${clasificacion.descripcionCategoria}`,
-            }
-          : i
-      )
+      prev.map(i => (i.id === inscripcionId ? inscActualizada : i))
     );
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarAtletasEInscripcionesFirestore([atletaActualizado], [inscActualizada])
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error actualizando peso en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudo guardar el ajuste de peso en Firestore');
+        });
+    }
 
     return {
       exito: true,
@@ -865,8 +1087,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    const insc = inscripciones.find(i => i.id === inscripcionId);
-    if (!insc) return { exito: false, mensaje: 'Inscripción no encontrada.' };
+    const insc = inscripciones.find(
+      i => i.id === inscripcionId && i.campeonatoId === campeonato.id
+    );
+    if (!insc) return { exito: false, mensaje: 'Inscripción no encontrada en el campeonato activo.' };
 
     const atleta = competidores.find(c => c.id === insc.competidorId);
     if (!atleta) return { exito: false, mensaje: 'Competidor no encontrado.' };
@@ -879,17 +1103,19 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     if (!datos.fechaNacimiento) {
       return { exito: false, mensaje: 'La fecha de nacimiento es obligatoria.' };
     }
-    if (!Number.isFinite(datos.pesoDeclaradoKg) || datos.pesoDeclaradoKg <= 0) {
-      return { exito: false, mensaje: 'Ingrese un peso válido mayor a 0 kg.' };
-    }
 
-    const modalidad: Modalidad = insc.categoriaId.toUpperCase().startsWith('POOMSAE_')
-      ? 'POOMSAE'
-      : 'KYORUGUI';
+    const modalidad: Modalidad =
+      datos.modalidad ||
+      (insc.categoriaId.toUpperCase().includes('POOMSAE') ? 'POOMSAE' : 'KYORUGUI');
+
+    const pesoEfectivo = Number.isFinite(datos.pesoDeclaradoKg) ? datos.pesoDeclaradoKg : 0;
+    if (modalidad === 'KYORUGUI' && pesoEfectivo <= 0) {
+      return { exito: false, mensaje: 'Ingrese un peso válido mayor a 0 kg para Kyorugui.' };
+    }
 
     const clasificacion = clasificarCompetidor({
       fechaNacimiento: datos.fechaNacimiento,
-      pesoKg: datos.pesoDeclaradoKg,
+      pesoKg: pesoEfectivo,
       gradoCinturon: datos.gradoCinturon,
       genero: datos.genero,
       modalidad,
@@ -912,51 +1138,322 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     const emailFinal = (datos.email || '').trim().toLowerCase() || atleta.email;
     const ciFinal = (datos.ci || '').trim() || 'S/N';
 
+    const atletaActualizado: Competidor = {
+      ...atleta,
+      clubId: clubFinal,
+      nombre: nombreLimpio,
+      primerNombre: datos.primerNombre?.trim() || undefined,
+      segundoNombre: datos.segundoNombre?.trim() || undefined,
+      apellidos: apellidosLimpios,
+      apellidoPaterno: datos.apellidoPaterno?.trim() || undefined,
+      apellidoMaterno: datos.apellidoMaterno?.trim() || undefined,
+      ci: ciFinal,
+      email: emailFinal,
+      fechaNacimiento: datos.fechaNacimiento,
+      edad: clasificacion.edadCalculada,
+      genero: datos.genero,
+      gradoCinturon: datos.gradoCinturon,
+      categoriaGrado: clasificacion.categoriaGrado,
+      pesoDeclaradoKg: pesoEfectivo,
+    };
+
+    const inscActualizada: Inscripcion = {
+      ...insc,
+      clubId: clubFinal,
+      categoriaId: nuevaCatId,
+      pesoDeclarado: pesoEfectivo,
+      estado: datos.estado || insc.estado,
+      observaciones:
+        datos.observaciones?.trim() ||
+        `Editado en Congresillo: ${clasificacion.descripcionCategoria}`,
+    };
+
     setCompetidores(prev =>
-      prev.map(c =>
-        c.id === atleta.id
-          ? {
-              ...c,
-              clubId: clubFinal,
-              nombre: nombreLimpio,
-              primerNombre: datos.primerNombre?.trim() || undefined,
-              segundoNombre: datos.segundoNombre?.trim() || undefined,
-              apellidos: apellidosLimpios,
-              apellidoPaterno: datos.apellidoPaterno?.trim() || undefined,
-              apellidoMaterno: datos.apellidoMaterno?.trim() || undefined,
-              ci: ciFinal,
-              email: emailFinal,
-              fechaNacimiento: datos.fechaNacimiento,
-              edad: clasificacion.edadCalculada,
-              genero: datos.genero,
-              gradoCinturon: datos.gradoCinturon,
-              categoriaGrado: clasificacion.categoriaGrado,
-              pesoDeclaradoKg: datos.pesoDeclaradoKg,
-            }
-          : c
-      )
+      prev.map(c => (c.id === atleta.id ? atletaActualizado : c))
     );
 
     setInscripciones(prev =>
-      prev.map(i =>
-        i.id === inscripcionId
-          ? {
-              ...i,
-              clubId: clubFinal,
-              categoriaId: nuevaCatId,
-              pesoDeclarado: datos.pesoDeclaradoKg,
-              estado: datos.estado || i.estado,
-              observaciones:
-                datos.observaciones?.trim() ||
-                `Editado en Congresillo: ${clasificacion.descripcionCategoria}`,
-            }
-          : i
-      )
+      prev.map(i => (i.id === inscripcionId ? inscActualizada : i))
     );
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarAtletasEInscripcionesFirestore([atletaActualizado], [inscActualizada])
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error guardando edición de inscripción en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudo guardar la edición del atleta en Firestore');
+        });
+    }
 
     return {
       exito: true,
-      mensaje: `Inscripción de ${nombreLimpio} ${apellidosLimpios} actualizada en Congresillo → ${clasificacion.descripcionCategoria}.`,
+      mensaje: `Inscripción de ${nombreLimpio} ${apellidosLimpios} actualizada → ${clasificacion.descripcionCategoria}.`,
+    };
+  };
+
+  // Ajuste directo de datos de atleta por el Administrador desde el módulo de Competidores por Categorías
+  const ajustarDatosAtletaAdmin = (inscripcionId: string, datos: DatosEdicionInscripcion) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
+      return {
+        exito: false,
+        mensaje: 'Acceso Denegado: Solo el Administrador puede ajustar los datos de los competidores.',
+      };
+    }
+
+    const insc = inscripciones.find(
+      i => i.id === inscripcionId && i.campeonatoId === campeonato.id
+    );
+    if (!insc) return { exito: false, mensaje: 'Inscripción no encontrada en el campeonato activo.' };
+
+    const atleta = competidores.find(c => c.id === insc.competidorId);
+    if (!atleta) return { exito: false, mensaje: 'Competidor no encontrado.' };
+
+    const nombreLimpio = datos.nombre.trim();
+    const apellidosLimpios = datos.apellidos.trim();
+    if (!nombreLimpio || !apellidosLimpios) {
+      return { exito: false, mensaje: 'El nombre y los apellidos del atleta son obligatorios.' };
+    }
+    if (!datos.fechaNacimiento) {
+      return { exito: false, mensaje: 'La fecha de nacimiento es obligatoria.' };
+    }
+
+    const modalidad: Modalidad =
+      datos.modalidad ||
+      (insc.categoriaId.toUpperCase().includes('POOMSAE') ? 'POOMSAE' : 'KYORUGUI');
+
+    const pesoEfectivo = Number.isFinite(datos.pesoDeclaradoKg) ? datos.pesoDeclaradoKg : 0;
+    if (modalidad === 'KYORUGUI' && pesoEfectivo <= 0) {
+      return { exito: false, mensaje: 'Ingrese un peso válido mayor a 0 kg para Kyorugui.' };
+    }
+
+    const clasificacion = clasificarCompetidor({
+      fechaNacimiento: datos.fechaNacimiento,
+      pesoKg: pesoEfectivo,
+      gradoCinturon: datos.gradoCinturon,
+      genero: datos.genero,
+      modalidad,
+      fechaEvento: campeonato.fecha,
+    });
+
+    if (!clasificacion.valido) {
+      return {
+        exito: false,
+        mensaje: `Observación de clasificación: ${clasificacion.observaciones.join(', ')}`,
+      };
+    }
+
+    const nuevaCatId =
+      modalidad === 'POOMSAE'
+        ? `POOMSAE_${clasificacion.rangoEdad}`
+        : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`;
+
+    const clubFinal = datos.clubId || atleta.clubId;
+    const emailFinal = (datos.email || '').trim().toLowerCase() || atleta.email;
+    const ciFinal = (datos.ci || '').trim() || 'S/N';
+
+    const atletaActualizado: Competidor = {
+      ...atleta,
+      clubId: clubFinal,
+      nombre: nombreLimpio,
+      primerNombre: datos.primerNombre?.trim() || undefined,
+      segundoNombre: datos.segundoNombre?.trim() || undefined,
+      apellidos: apellidosLimpios,
+      apellidoPaterno: datos.apellidoPaterno?.trim() || undefined,
+      apellidoMaterno: datos.apellidoMaterno?.trim() || undefined,
+      ci: ciFinal,
+      email: emailFinal,
+      fechaNacimiento: datos.fechaNacimiento,
+      edad: clasificacion.edadCalculada,
+      genero: datos.genero,
+      gradoCinturon: datos.gradoCinturon,
+      categoriaGrado: clasificacion.categoriaGrado,
+      pesoDeclaradoKg: pesoEfectivo,
+    };
+
+    const inscActualizada: Inscripcion = {
+      ...insc,
+      clubId: clubFinal,
+      categoriaId: nuevaCatId,
+      pesoDeclarado: pesoEfectivo,
+      estado: datos.estado || insc.estado,
+      observaciones:
+        datos.observaciones?.trim() ||
+        `Ajustado por Administrador: ${clasificacion.descripcionCategoria}`,
+    };
+
+    setCompetidores(prev =>
+      prev.map(c => (c.id === atleta.id ? atletaActualizado : c))
+    );
+
+    setInscripciones(prev =>
+      prev.map(i => (i.id === inscripcionId ? inscActualizada : i))
+    );
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarAtletasEInscripcionesFirestore([atletaActualizado], [inscActualizada])
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error guardando ajuste de atleta en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudo guardar el ajuste del atleta en Firestore');
+        });
+    }
+
+    return {
+      exito: true,
+      mensaje: `Datos de ${nombreLimpio} ${apellidosLimpios} actualizados correctamente → ${clasificacion.descripcionCategoria}.`,
+    };
+  };
+
+  // Eliminación directa de inscripción por el Administrador desde Competidores por Categorías
+  const eliminarInscripcionAdmin = (inscripcionId: string) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
+      return {
+        exito: false,
+        mensaje: 'Acceso Denegado: Solo el Administrador puede eliminar inscripciones.',
+      };
+    }
+
+    const insc = inscripciones.find(i => i.id === inscripcionId);
+    if (!insc) {
+      return { exito: false, mensaje: 'Inscripción no encontrada.' };
+    }
+
+    const atleta = competidores.find(c => c.id === insc.competidorId);
+    const nombreAtleta = atleta ? `${atleta.nombre} ${atleta.apellidos}` : inscripcionId;
+
+    const otrasInscripcionesDelAtleta = inscripciones.some(
+      i => i.id !== inscripcionId && i.competidorId === insc.competidorId
+    );
+
+    setInscripciones(prev => prev.filter(i => i.id !== inscripcionId));
+    if (!otrasInscripcionesDelAtleta) {
+      setCompetidores(prev => prev.filter(c => c.id !== insc.competidorId));
+    }
+    setPesajes(prev => {
+      if (!prev[inscripcionId]) return prev;
+      const copia = { ...prev };
+      delete copia[inscripcionId];
+      return copia;
+    });
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void eliminarInscripcionYCompetidorFirestore(
+        inscripcionId,
+        otrasInscripcionesDelAtleta ? undefined : insc.competidorId
+      )
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error eliminando inscripción en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudo eliminar la inscripción en Firestore');
+        });
+    }
+
+    return {
+      exito: true,
+      mensaje: `Competidor "${nombreAtleta}" eliminado del listado de inscripciones.`,
+    };
+  };
+
+  // Sorteo de Formas (Poomsae) por Categoría — Exclusivo Administrador
+  const sortearFormasCategoria = (params: {
+    categoriaClave: string;
+    categoriaTitulo: string;
+    modalidad: Modalidad;
+    rangoEdad: RangoEdad;
+    rangoEdadTexto: string;
+    genero: Genero;
+    categoriaGrado: CategoriaGrado;
+    cantidadFormas?: 1 | 2;
+    formasPersonalizadas?: string[];
+  }) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
+      return {
+        exito: false,
+        mensaje: 'Acceso Denegado: Solo el Administrador puede sortear formas de Poomsae.',
+      };
+    }
+
+    const cantidad: 1 | 2 = params.cantidadFormas === 1 ? 1 : 2;
+    const pool =
+      params.formasPersonalizadas && params.formasPersonalizadas.length > 0
+        ? params.formasPersonalizadas
+        : obtenerFormasObligatoriasPorCategoria(params.categoriaGrado, params.rangoEdad);
+
+    if (pool.length === 0) {
+      return {
+        exito: false,
+        mensaje: 'Selecciona al menos una forma obligatoria para ejecutar el sorteo.',
+      };
+    }
+
+    const formasSorteadas = sortearFormasAleatorias(pool, cantidad);
+    const nuevoSorteo: SorteoFormasCategoria = {
+      categoriaClave: params.categoriaClave,
+      categoriaTitulo: params.categoriaTitulo,
+      modalidad: params.modalidad,
+      rangoEdad: params.rangoEdad,
+      rangoEdadTexto: params.rangoEdadTexto,
+      genero: params.genero,
+      categoriaGrado: params.categoriaGrado,
+      formasDisponibles: pool,
+      formasSorteadas,
+      cantidadFormas: cantidad,
+      fechaHoraSorteo: new Date().toISOString(),
+      sorteadoPor: usuarioActual.nombreVisible,
+    };
+
+    setSorteosFormasPorCampeonato(prev => {
+      const mapaCamp = {
+        ...(prev[campeonato.id] || {}),
+        [params.categoriaClave]: nuevoSorteo,
+      };
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            `tkd_sorteos_formas_${campeonato.id}`,
+            JSON.stringify(mapaCamp)
+          );
+        } catch {
+          // Ignorar error de cuota de almacenamiento
+        }
+      }
+      return { ...prev, [campeonato.id]: mapaCamp };
+    });
+
+    return {
+      exito: true,
+      sorteo: nuevoSorteo,
+      mensaje: `Sorteo realizado para "${params.categoriaTitulo}": ${formasSorteadas.join(' + ')}.`,
+    };
+  };
+
+  const limpiarSorteoFormasCategoria = (categoriaClave: string) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
+      return {
+        exito: false,
+        mensaje: 'Acceso Denegado: Solo el Administrador puede reiniciar el sorteo de formas.',
+      };
+    }
+
+    setSorteosFormasPorCampeonato(prev => {
+      const mapaCamp = { ...(prev[campeonato.id] || {}) };
+      delete mapaCamp[categoriaClave];
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            `tkd_sorteos_formas_${campeonato.id}`,
+            JSON.stringify(mapaCamp)
+          );
+        } catch {
+          // Ignorar
+        }
+      }
+      return { ...prev, [campeonato.id]: mapaCamp };
+    });
+
+    return {
+      exito: true,
+      mensaje: 'Sorteo de formas reiniciado para la categoría.',
     };
   };
 
@@ -993,6 +1490,18 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       return copia;
     });
 
+    if (firebaseConfigurado && auth?.currentUser) {
+      void eliminarInscripcionYCompetidorFirestore(
+        inscripcionId,
+        otrasInscripcionesDelAtleta ? undefined : insc.competidorId
+      )
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error eliminando inscripción en Congresillo en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudo eliminar el atleta en Firestore');
+        });
+    }
+
     return {
       exito: true,
       mensaje: `Atleta "${nombreAtleta}" eliminado de las inscripciones en Congresillo.`,
@@ -1000,12 +1509,15 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   };
 
   // Gestión de Municipios / Asociaciones Municipales (Exclusivo Administrador)
-  const agregarMunicipio = (datos: { nombre: string; municipio: string }) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+  const agregarMunicipio = (datos: { nombre: string; municipio: string; siglas?: string; correo?: string; celular?: string }) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede registrar municipios.' };
     }
     const nombreLimpio = datos.nombre.trim();
     const municipioLimpio = datos.municipio.trim();
+    const siglasLimpias = datos.siglas?.trim().toUpperCase().slice(0, 20) || undefined;
+    const correoLimpio = datos.correo?.trim().toLowerCase().slice(0, 120) || undefined;
+    const celularLimpio = datos.celular?.trim().slice(0, 30) || undefined;
     if (!nombreLimpio || !municipioLimpio) {
       return { exito: false, mensaje: 'Debe completar el nombre de la asociación y el municipio.' };
     }
@@ -1017,17 +1529,28 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       id: `ASOC_${Date.now()}`,
       nombre: nombreLimpio,
       municipio: municipioLimpio,
+      siglas: siglasLimpias,
+      correo: correoLimpio,
+      celular: celularLimpio,
     };
     setMunicipios(prev => [...prev, nuevo]);
+    if (firebaseConfigurado && auth?.currentUser) {
+      guardarMunicipioFirestore(nuevo).catch(err =>
+        console.error('Error guardando municipio en Firestore:', err)
+      );
+    }
     return { exito: true, mensaje: `Municipio "${municipioLimpio}" registrado exitosamente.` };
   };
 
-  const editarMunicipio = (municipioId: string, datos: { nombre: string; municipio: string }) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+  const editarMunicipio = (municipioId: string, datos: { nombre: string; municipio: string; siglas?: string; correo?: string; celular?: string }) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede editar municipios.' };
     }
     const nombreLimpio = datos.nombre.trim();
     const municipioLimpio = datos.municipio.trim();
+    const siglasLimpias = datos.siglas?.trim().toUpperCase().slice(0, 20) || undefined;
+    const correoLimpio = datos.correo?.trim().toLowerCase().slice(0, 120) || undefined;
+    const celularLimpio = datos.celular?.trim().slice(0, 30) || undefined;
     if (!nombreLimpio || !municipioLimpio) {
       return { exito: false, mensaje: 'Debe completar el nombre de la asociación y el municipio.' };
     }
@@ -1042,14 +1565,26 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       return { exito: false, mensaje: `Ya existe otro municipio registrado con el nombre "${municipioLimpio}".` };
     }
 
-    setMunicipios(prev =>
-      prev.map(m =>
-        m.id === municipioId ? { ...m, nombre: nombreLimpio, municipio: municipioLimpio } : m
-      )
-    );
+    const actualizado: AsociacionMunicipal = {
+      ...actual,
+      nombre: nombreLimpio,
+      municipio: municipioLimpio,
+      siglas: siglasLimpias,
+      correo: correoLimpio,
+      celular: celularLimpio,
+    };
+    setMunicipios(prev => prev.map(m => (m.id === municipioId ? actualizado : m)));
+    if (firebaseConfigurado && auth?.currentUser) {
+      guardarMunicipioFirestore(actualizado).catch(err =>
+        console.error('Error actualizando municipio en Firestore:', err)
+      );
+    }
 
     // Mantener consistencia en clubes afiliados si cambió el nombre del municipio
     if (actual.municipio.toLowerCase() !== municipioLimpio.toLowerCase()) {
+      const clubesAfectados = clubes
+        .filter(c => c.municipioId.toLowerCase() === actual.municipio.toLowerCase())
+        .map(c => ({ ...c, municipioId: municipioLimpio }));
       setClubes(prev =>
         prev.map(c =>
           c.municipioId.toLowerCase() === actual.municipio.toLowerCase()
@@ -1057,13 +1592,20 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
             : c
         )
       );
+      if (firebaseConfigurado && auth?.currentUser) {
+        clubesAfectados.forEach(c => {
+          guardarClubFirestore(c).catch(err =>
+            console.error('Error actualizando municipio de club en Firestore:', err)
+          );
+        });
+      }
     }
 
     return { exito: true, mensaje: `Municipio "${municipioLimpio}" actualizado correctamente.` };
   };
 
   const eliminarMunicipio = (municipioId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede eliminar municipios.' };
     }
     const actual = municipios.find(m => m.id === municipioId);
@@ -1080,190 +1622,96 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       };
     }
     setMunicipios(prev => prev.filter(m => m.id !== municipioId));
+    if (firebaseConfigurado && auth?.currentUser) {
+      eliminarMunicipioFirestore(municipioId).catch(err =>
+        console.error('Error eliminando municipio en Firestore:', err)
+      );
+    }
     return { exito: true, mensaje: `Municipio "${actual.municipio}" eliminado correctamente.` };
   };
 
-  // Gestión de Categorías de Competencia (Exclusivo Administrador) — Persistido en Cloud Firestore (/categorias)
-  const agregarCategoria = async (datos: {
-    modalidad: Modalidad;
-    genero: Genero;
-    rangoEdad: RangoEdad;
-    categoriaGrado: CategoriaGrado;
-    nombreDivisionPeso?: DivisionPesoNombre;
-    pesoMinKg?: number;
-    pesoMaxKg?: number;
-    descripcion: string;
-  }) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
-      return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede crear categorías.' };
-    }
-    const division = datos.nombreDivisionPeso || 'LIBRE';
-    const catId = `${datos.rangoEdad}_${division}_${datos.genero === 'FEMENINO' ? 'F' : 'M'}_${Date.now().toString().slice(-4)}`;
-    const nuevaCat: CategoriaCompetencia = {
-      id: catId,
-      campeonatoId: campeonato.id,
-      modalidad: datos.modalidad,
-      genero: datos.genero,
-      rangoEdad: datos.rangoEdad,
-      categoriaGrado: datos.categoriaGrado,
-      nombreDivisionPeso: division,
-      pesoMinKg: datos.pesoMinKg,
-      pesoMaxKg: datos.pesoMaxKg,
-      descripcion: datos.descripcion.trim() || `${datos.rangoEdad} ${datos.genero} ${division}`,
-      activa: true,
-      actualizadoEn: new Date().toISOString(),
-    };
-
-    if (firebaseConfigurado && auth?.currentUser) {
-      try {
-        await guardarCategoriaFirestore(nuevaCat);
-        setCategorias(prev => {
-          const existe = prev.some(c => c.id === nuevaCat.id);
-          return existe ? prev.map(c => (c.id === nuevaCat.id ? nuevaCat : c)) : [...prev, nuevaCat];
-        });
-        return {
-          exito: true,
-          mensaje: `Categoría "${nuevaCat.descripcion}" guardada en Cloud Firestore (/categorias/${nuevaCat.id}).`,
-        };
-      } catch (err: any) {
-        console.error('Error guardando categoría en Firestore:', err);
-        return {
-          exito: false,
-          mensaje: `No se pudo guardar en Firestore: ${err?.message || 'Verifique permisos de Administrador en Firebase Auth.'}`,
-        };
-      }
-    }
-
-    setCategorias(prev => [...prev, nuevaCat]);
-    return {
-      exito: true,
-      mensaje: `Categoría "${nuevaCat.descripcion}" agregada localmente (inicia sesión con Google como Administrador para sincronizar con Firestore).`,
-    };
-  };
-
-  const actualizarCategoria = async (categoria: CategoriaCompetencia) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
-      return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede editar categorías.' };
-    }
-
-    const catActualizada: CategoriaCompetencia = {
-      ...categoria,
-      actualizadoEn: new Date().toISOString(),
-    };
-
-    if (firebaseConfigurado && auth?.currentUser) {
-      try {
-        await actualizarCategoriaFirestore(catActualizada);
-        setCategorias(prev => prev.map(c => (c.id === catActualizada.id ? catActualizada : c)));
-        return {
-          exito: true,
-          mensaje: `Categoría "${catActualizada.descripcion}" actualizada en Cloud Firestore.`,
-        };
-      } catch (err: any) {
-        console.error('Error actualizando categoría en Firestore:', err);
-        return {
-          exito: false,
-          mensaje: `Error al actualizar en Firestore: ${err?.message || 'Permiso denegado.'}`,
-        };
-      }
-    }
-
-    setCategorias(prev => prev.map(c => (c.id === catActualizada.id ? catActualizada : c)));
-    return {
-      exito: true,
-      mensaje: `Categoría "${catActualizada.descripcion}" actualizada localmente.`,
-    };
-  };
-
-  const eliminarCategoria = async (categoriaId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
-      return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede eliminar categorías.' };
-    }
-
-    if (firebaseConfigurado && auth?.currentUser) {
-      try {
-        await eliminarCategoriaFirestore(categoriaId);
-        setCategorias(prev => prev.filter(c => c.id !== categoriaId));
-        return { exito: true, mensaje: 'Categoría eliminada de Cloud Firestore correctamente.' };
-      } catch (err: any) {
-        console.error('Error eliminando categoría en Firestore:', err);
-        return {
-          exito: false,
-          mensaje: `Error al eliminar en Firestore: ${err?.message || 'Permiso denegado.'}`,
-        };
-      }
-    }
-
-    setCategorias(prev => prev.filter(c => c.id !== categoriaId));
-    return { exito: true, mensaje: 'Categoría eliminada localmente.' };
-  };
-
-  const migrarCatalogoCategoriasFirestore = async (incluirCatalogoCompletoWT: boolean = true) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
-      return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede migrar categorías a Firestore.' };
+  const migrarMunicipiosFirestore = async () => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
+      return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede subir municipios a Firestore.' };
     }
     if (!firebaseConfigurado || !auth?.currentUser) {
       return {
         exito: false,
-        mensaje: 'Debes iniciar sesión con tu cuenta de Google Administrador (hibraym.udabol@gmail.com) para ejecutar la migración a Cloud Firestore.',
+        mensaje: 'Debes iniciar sesión con tu cuenta oficial de Administrador para sincronizar con Firestore.',
       };
     }
-
     try {
-      const listaAMigrar = incluirCatalogoCompletoWT
-        ? construirCatalogoOficialWT(campeonato.id)
-        : categorias;
-      const { totalMigradas } = await migrarCategoriasAFirestore(listaAMigrar);
-      setCategorias(listaAMigrar);
-      setCantidadCategoriasEnFirestore(totalMigradas);
-      setCategoriasSincronizadasFirestore(true);
+      const base = municipios.length > 0 ? municipios : ASOCIACIONES_INICIALES;
+      const total = await migrarMunicipiosAFirestore(base);
       return {
         exito: true,
-        mensaje: `¡Migración completada! Se guardaron ${totalMigradas} categorías oficiales en Cloud Firestore (/categorias).`,
+        mensaje: `Se subieron ${total} municipio(s) correctamente a Cloud Firestore (/asociaciones).`,
       };
     } catch (err: any) {
-      console.error('Error en migración de categorías a Firestore:', err);
+      console.error('Error subiendo municipios a Firestore:', err);
       return {
         exito: false,
-        mensaje: `Error al migrar a Firestore: ${err?.message || 'Verifique las reglas de seguridad y sesión.'}`,
+        mensaje: `No se pudieron subir los municipios a Firestore: ${err?.message || 'Error de permisos.'}`,
       };
     }
   };
 
   const toggleEstadoClub = (clubId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede cambiar el estado de clubes.' };
     }
-    setClubes(prev => prev.map(c => (c.id === clubId ? { ...c, activo: !c.activo } : c)));
+    const actual = clubes.find(c => c.id === clubId);
+    if (actual) {
+      const actualizado: Club = { ...actual, activo: !actual.activo };
+      setClubes(prev => prev.map(c => (c.id === clubId ? actualizado : c)));
+      if (firebaseConfigurado && auth?.currentUser) {
+        guardarClubFirestore(actualizado).catch(err =>
+          console.error('Error actualizando estado del club en Firestore:', err)
+        );
+      }
+    }
     return { exito: true, mensaje: 'Estado del club actualizado.' };
   };
 
   const toggleEstadoUsuario = (usuarioId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return { exito: false, mensaje: 'Acceso Denegado: Solo el Administrador puede cambiar el estado de usuarios.' };
     }
-    setUsuarios(prev => prev.map(u => (u.id === usuarioId ? { ...u, activo: !u.activo } : u)));
+    const actual = usuarios.find(u => u.id === usuarioId);
+    if (actual) {
+      const actualizado: Usuario = { ...actual, activo: !actual.activo };
+      setUsuarios(prev => prev.map(u => (u.id === usuarioId ? actualizado : u)));
+      if (firebaseConfigurado && auth?.currentUser) {
+        guardarUsuarioFirestore(actualizado).catch(err =>
+          console.error('Error actualizando estado del usuario en Firestore:', err)
+        );
+      }
+    }
     return { exito: true, mensaje: 'Estado del usuario actualizado.' };
   };
 
-  // 1. Registrar Nuevo Club (Exclusivo Administrador / Presidente)
+  // 1. Registrar Nuevo Club (Exclusivo Administrador)
   const agregarClub = (datos: {
     nombre: string;
     municipioId: string;
     entrenadorNombre: string;
     email: string;
     telefonoContacto: string;
+    entrenadorUsuarioId?: string;
   }) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede registrar clubes.'
+        mensaje: 'Acceso Denegado: Solo el Administrador puede registrar clubes.'
       };
     }
 
-    const emailLimpio = datos.email.trim().toLowerCase();
+    const emailLimpio = (datos.email || '').trim().toLowerCase();
+    const nombreLimpio = datos.nombre.trim();
     const existe = clubes.some(
-      c => c.email.toLowerCase() === emailLimpio || c.nombre.toLowerCase() === datos.nombre.trim().toLowerCase()
+      c =>
+        c.nombre.toLowerCase() === nombreLimpio.toLowerCase() ||
+        (emailLimpio !== '' && c.email.toLowerCase() === emailLimpio)
     );
 
     if (existe) {
@@ -1275,39 +1723,64 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
 
     const nuevoClub: Club = {
       id: `CLUB_${Date.now()}`,
-      nombre: datos.nombre.trim(),
+      nombre: nombreLimpio,
       municipioId: datos.municipioId.trim(),
-      entrenadorNombre: datos.entrenadorNombre.trim(),
+      entrenadorNombre: (datos.entrenadorNombre || '').trim(),
       email: emailLimpio,
-      telefonoContacto: datos.telefonoContacto.trim(),
+      telefonoContacto: (datos.telefonoContacto || 'S/N').trim(),
       activo: true
     };
 
     setClubes(prev => [...prev, nuevoClub]);
 
-    // Registrar o actualizar al entrenador en la nómina de usuarios con rol INSTRUCTOR
-    const usuarioEntrenador: Usuario = {
-      id: `USR_INST_${nuevoClub.id}`,
-      nombreVisible: `${nuevoClub.entrenadorNombre} (${nuevoClub.nombre})`,
-      correo: emailLimpio,
-      rol: 'INSTRUCTOR',
-      clubId: nuevoClub.id,
-      clubNombre: nuevoClub.nombre,
-      activo: true
-    };
+    // Vincular usuario entrenador existente (si se seleccionó uno)
+    const existenteEntrenador =
+      datos.entrenadorUsuarioId || emailLimpio
+        ? usuarios.find(
+            u =>
+              (datos.entrenadorUsuarioId && u.id === datos.entrenadorUsuarioId) ||
+              (emailLimpio !== '' && u.correo.toLowerCase() === emailLimpio)
+          )
+        : undefined;
 
-    setUsuarios(prev => {
-      const sinDuplicados = prev.filter(u => u.correo.toLowerCase() !== emailLimpio);
-      return [...sinDuplicados, usuarioEntrenador];
-    });
+    let usuarioEntrenadorActualizado: Usuario | null = null;
+    if (existenteEntrenador) {
+      usuarioEntrenadorActualizado = {
+        ...existenteEntrenador,
+        nombreVisible: nuevoClub.entrenadorNombre
+          ? `${nuevoClub.entrenadorNombre} (${nuevoClub.nombre})`
+          : existenteEntrenador.nombreVisible,
+        correo: emailLimpio || existenteEntrenador.correo,
+        rol: 'INSTRUCTOR',
+        clubId: nuevoClub.id,
+        clubNombre: nuevoClub.nombre,
+        activo: true,
+      };
+      setUsuarios(prev =>
+        prev.map(u => (u.id === existenteEntrenador.id ? usuarioEntrenadorActualizado! : u))
+      );
+    }
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      guardarClubFirestore(nuevoClub).catch(err =>
+        console.error('Error guardando club en Firestore:', err)
+      );
+      if (usuarioEntrenadorActualizado) {
+        guardarUsuarioFirestore(usuarioEntrenadorActualizado).catch(err =>
+          console.error('Error guardando entrenador del club en Firestore:', err)
+        );
+      }
+    }
 
     return {
       exito: true,
-      mensaje: `Club "${nuevoClub.nombre}" registrado exitosamente. El entrenador podrá ingresar con su cuenta Google (${emailLimpio}).`
+      mensaje: usuarioEntrenadorActualizado
+        ? `Club "${nuevoClub.nombre}" registrado exitosamente y vinculado al entrenador (${usuarioEntrenadorActualizado.correo}).`
+        : `Club "${nuevoClub.nombre}" registrado exitosamente.`,
     };
   };
 
-  // 1b. Editar Club existente (Exclusivo Administrador / Presidente)
+  // 1b. Editar Club existente (Exclusivo Administrador)
   const editarClub = (
     clubId: string,
     datos: {
@@ -1316,12 +1789,13 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       entrenadorNombre: string;
       email: string;
       telefonoContacto: string;
+      entrenadorUsuarioId?: string;
     }
   ) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede editar clubes.',
+        mensaje: 'Acceso Denegado: Solo el Administrador puede editar clubes.',
       };
     }
 
@@ -1336,10 +1810,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     const emailLimpio = datos.email.trim().toLowerCase();
     const telefonoLimpio = datos.telefonoContacto.trim() || 'S/N';
 
-    if (!nombreLimpio || !entrenadorLimpio || !emailLimpio) {
+    if (!nombreLimpio) {
       return {
         exito: false,
-        mensaje: 'Debe completar el nombre del club, entrenador y correo electrónico.',
+        mensaje: 'Debe completar el nombre del club.',
       };
     }
 
@@ -1347,7 +1821,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       c =>
         c.id !== clubId &&
         (c.nombre.toLowerCase() === nombreLimpio.toLowerCase() ||
-          c.email.toLowerCase() === emailLimpio)
+          (emailLimpio !== '' && c.email.toLowerCase() === emailLimpio))
     );
     if (duplicado) {
       return {
@@ -1356,36 +1830,78 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    setClubes(prev =>
-      prev.map(c =>
-        c.id === clubId
-          ? {
-              ...c,
-              nombre: nombreLimpio,
-              municipioId: municipioLimpio,
-              entrenadorNombre: entrenadorLimpio,
-              email: emailLimpio,
-              telefonoContacto: telefonoLimpio,
-            }
-          : c
-      )
-    );
+    const clubActualizado: Club = {
+      ...clubActual,
+      nombre: nombreLimpio,
+      municipioId: municipioLimpio,
+      entrenadorNombre: entrenadorLimpio,
+      email: emailLimpio,
+      telefonoContacto: telefonoLimpio,
+    };
 
-    // Sincronizar usuario entrenador vinculado a este club
-    setUsuarios(prev =>
-      prev.map(u => {
-        const esEntrenadorDelClub =
-          u.clubId === clubId || u.correo.toLowerCase() === clubActual.email.toLowerCase();
-        if (!esEntrenadorDelClub) return u;
-        return {
+    setClubes(prev => prev.map(c => (c.id === clubId ? clubActualizado : c)));
+
+    // Sincronizar usuario entrenador vinculado a este club (desvincula anterior si cambió de entrenador)
+    const nuevoEntrenadorUsuario = usuarios.find(
+      u =>
+        (datos.entrenadorUsuarioId && u.id === datos.entrenadorUsuarioId) ||
+        u.correo.toLowerCase() === emailLimpio
+    );
+    const usuariosASincronizar: Usuario[] = [];
+    const usuariosActualizados = usuarios.map(u => {
+      const esNuevo = nuevoEntrenadorUsuario ? u.id === nuevoEntrenadorUsuario.id : false;
+      const eraAnterior =
+        u.clubId === clubId || u.correo.toLowerCase() === clubActual.email.toLowerCase();
+
+      if (esNuevo) {
+        const uAct: Usuario = {
+          ...u,
+          nombreVisible: `${entrenadorLimpio} (${nombreLimpio})`,
+          correo: emailLimpio,
+          rol: 'INSTRUCTOR',
+          clubId,
+          clubNombre: nombreLimpio,
+        };
+        usuariosASincronizar.push(uAct);
+        return uAct;
+      }
+
+      if (eraAnterior && nuevoEntrenadorUsuario) {
+        const uDesv: Usuario = {
+          ...u,
+          clubId: undefined,
+          clubNombre: undefined,
+        };
+        usuariosASincronizar.push(uDesv);
+        return uDesv;
+      }
+
+      if (eraAnterior) {
+        const uAct: Usuario = {
           ...u,
           nombreVisible: `${entrenadorLimpio} (${nombreLimpio})`,
           correo: u.correo.toLowerCase() === clubActual.email.toLowerCase() ? emailLimpio : u.correo,
           clubId,
           clubNombre: nombreLimpio,
         };
-      })
-    );
+        usuariosASincronizar.push(uAct);
+        return uAct;
+      }
+
+      return u;
+    });
+    setUsuarios(usuariosActualizados);
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      guardarClubFirestore(clubActualizado).catch(err =>
+        console.error('Error actualizando club en Firestore:', err)
+      );
+      usuariosASincronizar.forEach(u => {
+        guardarUsuarioFirestore(u).catch(err =>
+          console.error('Error sincronizando usuario de club en Firestore:', err)
+        );
+      });
+    }
 
     return {
       exito: true,
@@ -1393,12 +1909,12 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // 1c. Eliminar Club (Exclusivo Administrador / Presidente)
+  // 1c. Eliminar Club (Exclusivo Administrador)
   const eliminarClub = (clubId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede eliminar clubes.',
+        mensaje: 'Acceso Denegado: Solo el Administrador puede eliminar clubes.',
       };
     }
 
@@ -1408,11 +1924,26 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     }
 
     setClubes(prev => prev.filter(c => c.id !== clubId));
+    const usuariosDesvinculados = usuarios
+      .filter(u => u.clubId === clubId)
+      .map(u => ({ ...u, clubId: undefined, clubNombre: undefined }));
+
     setUsuarios(prev =>
       prev.map(u =>
         u.clubId === clubId ? { ...u, clubId: undefined, clubNombre: undefined } : u
       )
     );
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      eliminarClubFirestore(clubId).catch(err =>
+        console.error('Error eliminando club en Firestore:', err)
+      );
+      usuariosDesvinculados.forEach(u => {
+        guardarUsuarioFirestore(u).catch(err =>
+          console.error('Error desvinculando usuario de club eliminado en Firestore:', err)
+        );
+      });
+    }
 
     return {
       exito: true,
@@ -1420,45 +1951,80 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // 2. Registrar Nuevo Usuario y Asignar Rol (Exclusivo Administrador / Presidente)
+  // 2. Registrar Nuevo Usuario y Asignar Rol (Exclusivo Administrador)
   const registrarUsuarioDesdeAdmin = async (datos: {
-    nombre: string;
+    nombre?: string;
+    primerNombre?: string;
+    segundoNombre?: string;
+    apellidoPaterno?: string;
+    apellidoMaterno?: string;
     email: string;
     rol: RolUsuario;
     clubId?: string;
     password?: string;
   }) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede registrar usuarios y roles.'
+        mensaje: 'Acceso Denegado: Solo el Administrador puede registrar usuarios y roles.'
       };
     }
 
+    const primerNombreLimpio = datos.primerNombre?.trim() || undefined;
+    const segundoNombreLimpio = datos.segundoNombre?.trim() || undefined;
+    const apellidoPaternoLimpio = datos.apellidoPaterno?.trim() || undefined;
+    const apellidoMaternoLimpio = datos.apellidoMaterno?.trim() || undefined;
+
+    const nombreCompuesto =
+      componerNombreUsuario({
+        primerNombre: primerNombreLimpio,
+        segundoNombre: segundoNombreLimpio,
+        apellidoPaterno: apellidoPaternoLimpio,
+        apellidoMaterno: apellidoMaternoLimpio,
+      }) || (datos.nombre?.trim() ?? '');
+
     const emailLimpio = datos.email.trim().toLowerCase();
+    if (!nombreCompuesto || !emailLimpio) {
+      return {
+        exito: false,
+        mensaje: 'Nombre 1, Apellido Paterno y correo electrónico son obligatorios.',
+      };
+    }
+
     const club = clubes.find(c => c.id === datos.clubId);
 
-    // Si se proporciona contraseña y Firebase está configurado, crear cuenta en Firebase Auth
+    // Si se proporciona contraseña y Firebase está configurado, crear cuenta en Firebase Auth (sin cerrar sesión del Admin)
+    let uidCreado: string | null = null;
     if (datos.password && datos.password.length >= 6 && firebaseConfigurado) {
       try {
-        await registrarUsuarioFirebase(
+        const creadoFirebase = await registrarUsuarioFirebase(
           emailLimpio,
           datos.password,
-          datos.nombre.trim(),
+          nombreCompuesto,
           datos.rol,
           datos.clubId,
           club?.nombre,
           clubes,
           competidores
         );
+        uidCreado = creadoFirebase.id;
       } catch (err: any) {
-        console.warn('Registro en Firebase Auth secundario:', err);
+        console.error('Error registrando usuario en Firebase:', err);
+        const msg = err?.code ? traducirErrorFirebase(err.code) : (err?.message || 'No se pudo registrar en Firebase.');
+        return {
+          exito: false,
+          mensaje: `Error al crear usuario en Firebase: ${msg}`,
+        };
       }
     }
 
     const nuevoUsuario: Usuario = {
-      id: `USR_${Date.now()}`,
-      nombreVisible: datos.nombre.trim(),
+      id: uidCreado || `USR_${Date.now()}`,
+      nombreVisible: nombreCompuesto,
+      primerNombre: primerNombreLimpio,
+      segundoNombre: segundoNombreLimpio,
+      apellidoPaterno: apellidoPaternoLimpio,
+      apellidoMaterno: apellidoMaternoLimpio,
       correo: emailLimpio,
       rol: datos.rol,
       clubId: datos.clubId,
@@ -1471,34 +2037,49 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       return [...sinDuplicados, nuevoUsuario];
     });
 
+    // Si se creó sin contraseña (solo acceso Google), persistir igualmente el perfil en /usuarios/{id}
+    if (!uidCreado && firebaseConfigurado && auth?.currentUser) {
+      guardarUsuarioFirestore(nuevoUsuario).catch(err =>
+        console.error('Error guardando usuario en Firestore:', err)
+      );
+    }
+
     return {
       exito: true,
       mensaje: `Usuario "${nuevoUsuario.nombreVisible}" registrado con rol [${nuevoUsuario.rol}]. Podrá ingresar al sistema con su correo o Google.`
     };
   };
 
-  // 3. Modificar Rol de Usuario (Exclusivo Administrador / Presidente)
+  // 3. Modificar Rol de Usuario (Exclusivo Administrador)
   const actualizarRolUsuario = async (usuarioId: string, nuevoRol: RolUsuario, clubId?: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede modificar roles.'
+        mensaje: 'Acceso Denegado: Solo el Administrador puede modificar roles.'
       };
     }
 
     const club = clubes.find(c => c.id === clubId);
-
-    setUsuarios(prev => prev.map(u => {
-      if (u.id === usuarioId) {
-        return {
-          ...u,
+    const actual = usuarios.find(u => u.id === usuarioId);
+    const actualizado: Usuario | null = actual
+      ? {
+          ...actual,
           rol: nuevoRol,
-          clubId: clubId || u.clubId,
-          clubNombre: club ? club.nombre : u.clubNombre
-        };
+          clubId: clubId || actual.clubId,
+          clubNombre: club ? club.nombre : actual.clubNombre,
+        }
+      : null;
+
+    if (actualizado) {
+      setUsuarios(prev => prev.map(u => (u.id === usuarioId ? actualizado : u)));
+      if (firebaseConfigurado && auth?.currentUser) {
+        try {
+          await guardarUsuarioFirestore(actualizado);
+        } catch (err) {
+          console.error('Error actualizando rol de usuario en Firestore:', err);
+        }
       }
-      return u;
-    }));
+    }
 
     return {
       exito: true,
@@ -1510,16 +2091,20 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   const editarUsuario = (
     usuarioId: string,
     datos: {
-      nombreVisible: string;
+      nombreVisible?: string;
+      primerNombre?: string;
+      segundoNombre?: string;
+      apellidoPaterno?: string;
+      apellidoMaterno?: string;
       correo: string;
       rol: RolUsuario;
       clubId?: string;
     }
   ) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede editar usuarios.',
+        mensaje: 'Acceso Denegado: Solo el Administrador puede editar usuarios.',
       };
     }
 
@@ -1528,10 +2113,22 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       return { exito: false, mensaje: 'Usuario no encontrado.' };
     }
 
-    const nombreLimpio = datos.nombreVisible.trim();
+    const primerNombreLimpio = datos.primerNombre?.trim() || undefined;
+    const segundoNombreLimpio = datos.segundoNombre?.trim() || undefined;
+    const apellidoPaternoLimpio = datos.apellidoPaterno?.trim() || undefined;
+    const apellidoMaternoLimpio = datos.apellidoMaterno?.trim() || undefined;
+
+    const nombreLimpio =
+      componerNombreUsuario({
+        primerNombre: primerNombreLimpio,
+        segundoNombre: segundoNombreLimpio,
+        apellidoPaterno: apellidoPaternoLimpio,
+        apellidoMaterno: apellidoMaternoLimpio,
+      }) || (datos.nombreVisible?.trim() ?? '');
+
     const emailLimpio = datos.correo.trim().toLowerCase();
     if (!nombreLimpio || !emailLimpio) {
-      return { exito: false, mensaje: 'El nombre completo y el correo electrónico son obligatorios.' };
+      return { exito: false, mensaje: 'Nombre 1, Apellido Paterno y correo electrónico son obligatorios.' };
     }
 
     const duplicado = usuarios.some(
@@ -1544,7 +2141,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     const esMismoUsuarioActivo =
       actual.id === usuarioActual.id ||
       actual.correo.toLowerCase() === usuarioActual.correo.toLowerCase();
-    if (esMismoUsuarioActivo && datos.rol !== 'PRESIDENTE') {
+    if (esMismoUsuarioActivo && datos.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
         mensaje: 'No puedes quitarte el rol de Administrador a tu propia cuenta activa.',
@@ -1556,30 +2153,36 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
         ? clubes.find(c => c.id === datos.clubId)
         : undefined;
 
-    setUsuarios(prev =>
-      prev.map(u =>
-        u.id === usuarioId
-          ? {
-              ...u,
-              nombreVisible: nombreLimpio,
-              correo: emailLimpio,
-              rol: datos.rol,
-              clubId: datos.rol === 'INSTRUCTOR' ? clubAsignado?.id : undefined,
-              clubNombre: datos.rol === 'INSTRUCTOR' ? clubAsignado?.nombre : undefined,
-            }
-          : u
-      )
-    );
+    const usuarioEditado: Usuario = {
+      ...actual,
+      nombreVisible: nombreLimpio,
+      primerNombre: primerNombreLimpio,
+      segundoNombre: segundoNombreLimpio,
+      apellidoPaterno: apellidoPaternoLimpio,
+      apellidoMaterno: apellidoMaternoLimpio,
+      correo: emailLimpio,
+      rol: datos.rol,
+      clubId: datos.rol === 'INSTRUCTOR' ? clubAsignado?.id : undefined,
+      clubNombre: datos.rol === 'INSTRUCTOR' ? clubAsignado?.nombre : undefined,
+    };
+
+    setUsuarios(prev => prev.map(u => (u.id === usuarioId ? usuarioEditado : u)));
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      guardarUsuarioFirestore(usuarioEditado).catch(err =>
+        console.error('Error actualizando usuario en Firestore:', err)
+      );
+    }
 
     // Si es entrenador titular de un club, mantener correo sincronizado
     if (datos.rol === 'INSTRUCTOR' && clubAsignado && actual.correo.toLowerCase() === clubAsignado.email.toLowerCase()) {
-      setClubes(prev =>
-        prev.map(c =>
-          c.id === clubAsignado.id
-            ? { ...c, email: emailLimpio }
-            : c
-        )
-      );
+      const clubSinc: Club = { ...clubAsignado, email: emailLimpio };
+      setClubes(prev => prev.map(c => (c.id === clubAsignado.id ? clubSinc : c)));
+      if (firebaseConfigurado && auth?.currentUser) {
+        guardarClubFirestore(clubSinc).catch(err =>
+          console.error('Error sincronizando correo de club en Firestore:', err)
+        );
+      }
     }
 
     return {
@@ -1590,10 +2193,10 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
 
   // 3c. Eliminar Usuario (Entrenador, Asistente Técnico o Usuario)
   const eliminarUsuario = (usuarioId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede eliminar usuarios.',
+        mensaje: 'Acceso Denegado: Solo el Administrador puede eliminar usuarios.',
       };
     }
 
@@ -1613,6 +2216,11 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     }
 
     setUsuarios(prev => prev.filter(u => u.id !== usuarioId));
+    if (firebaseConfigurado && auth?.currentUser) {
+      eliminarUsuarioFirestore(usuarioId).catch(err =>
+        console.error('Error eliminando usuario en Firestore:', err)
+      );
+    }
 
     // Limpiar asignaciones en áreas si era juez o inspector
     setCampeonatos(prev =>
@@ -1730,6 +2338,58 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     setCombates([...resultadoLlave.combates, ...resultadoMayores.combates]);
   }, []);
 
+  // Recalcular automáticamente la edad de todos los competidores y sus categorías
+  // cuando cambia la fecha de inicio del evento (campeonato.fecha) o el campeonato activo
+  useEffect(() => {
+    const fechaInicioEvento = campeonato.fecha;
+    if (!fechaInicioEvento) return;
+
+    setCompetidores((prev) => {
+      let huboCambio = false;
+      const actualizados = prev.map((c) => {
+        if (!idsCompetidoresDelCampeonato.has(c.id)) return c;
+        if (!c.fechaNacimiento) return c;
+        const edadAlInicio = calcularEdadAlEvento(c.fechaNacimiento, fechaInicioEvento);
+        if (c.edad === edadAlInicio) return c;
+        huboCambio = true;
+        return { ...c, edad: edadAlInicio };
+      });
+      return huboCambio ? actualizados : prev;
+    });
+
+    setInscripciones((prev) => {
+      let huboCambio = false;
+      const actualizadas = prev.map((insc) => {
+        if (insc.campeonatoId !== campeonato.id) return insc;
+        const atleta = competidores.find((c) => c.id === insc.competidorId);
+        if (!atleta || !atleta.fechaNacimiento) return insc;
+
+        const modalidad: Modalidad = insc.categoriaId.toUpperCase().startsWith('POOMSAE_')
+          ? 'POOMSAE'
+          : 'KYORUGUI';
+
+        const clasificacion = clasificarCompetidor({
+          fechaNacimiento: atleta.fechaNacimiento,
+          pesoKg: insc.pesoDeclarado || atleta.pesoDeclaradoKg,
+          gradoCinturon: atleta.gradoCinturon,
+          genero: atleta.genero,
+          modalidad,
+          fechaEvento: fechaInicioEvento,
+        });
+
+        const nuevaCatId =
+          modalidad === 'POOMSAE'
+            ? `POOMSAE_${clasificacion.rangoEdad}`
+            : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`;
+
+        if (insc.categoriaId === nuevaCatId) return insc;
+        huboCambio = true;
+        return { ...insc, categoriaId: nuevaCatId };
+      });
+      return huboCambio ? actualizadas : prev;
+    });
+  }, [campeonato.fecha, campeonato.id, competidores]);
+
   // Helper para construir correo por defecto si el instructor no ingresó email en carga masiva
   const generarEmailAutomatico = (nombre: string, apellidos: string, sufijo: string) => {
     const limpiar = (txt: string) =>
@@ -1744,12 +2404,19 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     return `${p1}.${p2}@tkdlapaz.bo`;
   };
 
-  // Validación de permiso: Solo INSTRUCTOR o PRESIDENTE pueden registrar competidores
+  // Validación de permiso: Solo INSTRUCTOR o ADMINISTRADOR pueden registrar competidores
   const agregarCompetidorEInscribir = (datos: DatosInscripcionCompetidor) => {
-    if (usuarioActual.rol !== 'PRESIDENTE' && usuarioActual.rol !== 'INSTRUCTOR') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR' && usuarioActual.rol !== 'INSTRUCTOR') {
       return { 
         exito: false, 
-        mensaje: 'Acceso Denegado: Solo el Instructor del club o el Presidente pueden inscribir atletas.' 
+        mensaje: 'Acceso Denegado: Solo el Instructor del club o el Administrador pueden inscribir atletas.' 
+      };
+    }
+
+    if (!campeonato?.id) {
+      return {
+        exito: false,
+        mensaje: 'No hay un campeonato activo seleccionado para registrar la inscripción.',
       };
     }
 
@@ -1769,34 +2436,64 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
         ? usuarioActual.clubId
         : datos.clubId;
 
-    const modalidad: Modalidad = datos.modalidad || 'KYORUGUI';
+    const modalidadesEfectivas: Modalidad[] = Array.isArray(datos.modalidades)
+      ? Array.from(
+          new Set(
+            datos.modalidades.filter(
+              (m): m is Modalidad => m === 'KYORUGUI' || m === 'POOMSAE'
+            )
+          )
+        )
+      : [datos.modalidad || 'KYORUGUI'];
+
+    if (modalidadesEfectivas.length === 0) {
+      return {
+        exito: false,
+        mensaje: 'Debe seleccionar al menos una modalidad (Kyorugui y/o Poomsae).',
+      };
+    }
+
     const fechaNacimientoEfectiva =
       datos.fechaNacimiento ||
       (typeof datos.edad === 'number' && datos.edad > 0
         ? estimarFechaNacimientoPorEdad(datos.edad, campeonato.fecha)
         : '');
 
-    const clasificacion = clasificarCompetidor({
-      fechaNacimiento: fechaNacimientoEfectiva,
-      edad: datos.edad,
-      pesoKg: datos.pesoDeclaradoKg,
-      gradoCinturon: datos.gradoCinturon,
-      genero: datos.genero,
-      modalidad,
-      fechaEvento: campeonato.fecha,
-    });
+    const pesoEfectivo =
+      Number.isFinite(datos.pesoDeclaradoKg) && datos.pesoDeclaradoKg > 0
+        ? datos.pesoDeclaradoKg
+        : 0;
 
-    if (!clasificacion.valido) {
-      return { 
-        exito: false, 
-        mensaje: `Observación de clasificación: ${clasificacion.observaciones.join(', ')}` 
+    const clasificacionesPorModalidad = modalidadesEfectivas.map((mod) => ({
+      modalidad: mod,
+      clasificacion: clasificarCompetidor({
+        fechaNacimiento: fechaNacimientoEfectiva,
+        edad: datos.edad,
+        pesoKg: pesoEfectivo,
+        gradoCinturon: datos.gradoCinturon,
+        genero: datos.genero,
+        modalidad: mod,
+        fechaEvento: campeonato.fecha,
+      }),
+    }));
+
+    const clasificacionInvalida = clasificacionesPorModalidad.find(
+      (item) => !item.clasificacion.valido
+    );
+
+    if (clasificacionInvalida) {
+      return {
+        exito: false,
+        mensaje: `Observación de clasificación (${clasificacionInvalida.modalidad}): ${clasificacionInvalida.clasificacion.observaciones.join(', ')}`,
       };
     }
 
+    const clasificacionBase = clasificacionesPorModalidad[0].clasificacion;
     const nuevoId = `ATL_${Date.now()}`;
     const nombreCompleto = datos.nombre.trim();
     const apellidosCompletos = datos.apellidos.trim();
     const emailFinal = (datos.email || '').trim().toLowerCase() || generarEmailAutomatico(nombreCompleto, apellidosCompletos, nuevoId);
+    const fechaHoy = new Date().toISOString().split('T')[0];
 
     const nuevoCompetidor: Competidor = {
       id: nuevoId,
@@ -1810,46 +2507,81 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       ci: (datos.ci || '').trim() || 'S/N',
       email: emailFinal,
       fechaNacimiento: fechaNacimientoEfectiva,
-      edad: clasificacion.edadCalculada,
+      edad: clasificacionBase.edadCalculada,
       genero: datos.genero,
       gradoCinturon: datos.gradoCinturon,
-      categoriaGrado: clasificacion.categoriaGrado,
-      pesoDeclaradoKg: datos.pesoDeclaradoKg,
+      categoriaGrado: clasificacionBase.categoriaGrado,
+      pesoDeclaradoKg: pesoEfectivo,
     };
 
-    const nuevaInscripcion: Inscripcion = {
-      id: `INSC_${nuevoId}`,
-      competidorId: nuevoId,
-      campeonatoId: campeonato.id,
-      clubId: clubIdEfectivo,
-      categoriaId:
-        modalidad === 'POOMSAE'
-          ? `POOMSAE_${clasificacion.rangoEdad}`
-          : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`,
-      pesoDeclarado: datos.pesoDeclaradoKg,
-      estado: 'PENDIENTE',
-      fechaRegistro: new Date().toISOString().split('T')[0],
-      observaciones: `Asignado a: ${clasificacion.descripcionCategoria}`,
-    };
+    const nuevasInscripciones: Inscripcion[] = clasificacionesPorModalidad.map(
+      ({ modalidad: mod, clasificacion }) => ({
+        id: `INSC_${campeonato.id}_${nuevoId}_${mod}`,
+        competidorId: nuevoId,
+        campeonatoId: campeonato.id,
+        clubId: clubIdEfectivo,
+        categoriaId:
+          mod === 'POOMSAE'
+            ? `POOMSAE_${clasificacion.rangoEdad}`
+            : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`,
+        pesoDeclarado: pesoEfectivo,
+        estado: 'PENDIENTE',
+        fechaRegistro: fechaHoy,
+        observaciones: `Asignado a: ${clasificacion.descripcionCategoria}`,
+      })
+    );
 
     setCompetidores(prev => [...prev, nuevoCompetidor]);
-    setInscripciones(prev => [...prev, nuevaInscripcion]);
+    setInscripciones(prev => [...prev, ...nuevasInscripciones]);
 
-    return { 
-      exito: true, 
-      mensaje: `Competidor clasificado con éxito en: ${clasificacion.descripcionCategoria}` 
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarAtletasEInscripcionesFirestore([nuevoCompetidor], nuevasInscripciones)
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error guardando competidor e inscripción en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudo guardar el competidor en Firestore');
+        });
+    }
+
+    const resumenCategorias = clasificacionesPorModalidad
+      .map(({ modalidad: mod, clasificacion }) =>
+        mod === 'POOMSAE'
+          ? `Poomsae (${clasificacion.descripcionCategoria})`
+          : `Kyorugui (${clasificacion.descripcionCategoria})`
+      )
+      .join(' y ');
+
+    const sufijoFirestore = firebaseConfigurado && auth?.currentUser ? ' (guardado en Cloud Firestore)' : '';
+
+    return {
+      exito: true,
+      mensaje:
+        clasificacionesPorModalidad.length > 1
+          ? `Competidor inscrito en ambas modalidades: ${resumenCategorias}${sufijoFirestore}`
+          : `Competidor clasificado con éxito en: ${resumenCategorias}${sufijoFirestore}`,
     };
   };
 
-  // Registro masivo desde Excel para Entrenadores / Presidente
+  // Registro masivo desde Excel para Entrenadores / Administrador
   const agregarCompetidoresMasivo = (lista: DatosInscripcionCompetidor[]) => {
-    if (usuarioActual.rol !== 'PRESIDENTE' && usuarioActual.rol !== 'INSTRUCTOR') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR' && usuarioActual.rol !== 'INSTRUCTOR') {
       return {
         exito: false,
         registrados: 0,
         omitidos: lista.length,
-        errores: ['Acceso Denegado: Solo el Instructor del club o el Presidente pueden inscribir atletas.'],
-        mensaje: 'Acceso Denegado: Solo el Instructor del club o el Presidente pueden inscribir atletas.',
+        errores: ['Acceso Denegado: Solo el Instructor del club o el Administrador pueden inscribir atletas.'],
+        mensaje: 'Acceso Denegado: Solo el Instructor del club o el Administrador pueden inscribir atletas.',
+      };
+    }
+
+    if (!campeonato?.id) {
+      const msg = 'No hay un campeonato activo seleccionado para registrar las inscripciones.';
+      return {
+        exito: false,
+        registrados: 0,
+        omitidos: lista.length,
+        errores: [msg],
+        mensaje: msg,
       };
     }
 
@@ -1890,30 +2622,59 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
           ? usuarioActual.clubId
           : datos.clubId;
 
-      const modalidad: Modalidad = datos.modalidad || 'KYORUGUI';
+      const modalidadesEfectivas: Modalidad[] = Array.isArray(datos.modalidades)
+        ? Array.from(
+            new Set(
+              datos.modalidades.filter(
+                (m): m is Modalidad => m === 'KYORUGUI' || m === 'POOMSAE'
+              )
+            )
+          )
+        : [datos.modalidad || 'KYORUGUI'];
+
+      if (modalidadesEfectivas.length === 0) {
+        errores.push(
+          `${datos.nombre} ${datos.apellidos}: Debe seleccionar al menos una modalidad (Kyorugui y/o Poomsae).`
+        );
+        return;
+      }
+
       const fechaNacimientoEfectiva =
         datos.fechaNacimiento ||
         (typeof datos.edad === 'number' && datos.edad > 0
           ? estimarFechaNacimientoPorEdad(datos.edad, campeonato.fecha)
           : '');
 
-      const clasificacion = clasificarCompetidor({
-        fechaNacimiento: fechaNacimientoEfectiva,
-        edad: datos.edad,
-        pesoKg: datos.pesoDeclaradoKg,
-        gradoCinturon: datos.gradoCinturon,
-        genero: datos.genero,
-        modalidad,
-        fechaEvento: campeonato.fecha,
-      });
+      const pesoEfectivo =
+        Number.isFinite(datos.pesoDeclaradoKg) && datos.pesoDeclaradoKg > 0
+          ? datos.pesoDeclaradoKg
+          : 0;
 
-      if (!clasificacion.valido) {
+      const clasificacionesPorModalidad = modalidadesEfectivas.map((mod) => ({
+        modalidad: mod,
+        clasificacion: clasificarCompetidor({
+          fechaNacimiento: fechaNacimientoEfectiva,
+          edad: datos.edad,
+          pesoKg: pesoEfectivo,
+          gradoCinturon: datos.gradoCinturon,
+          genero: datos.genero,
+          modalidad: mod,
+          fechaEvento: campeonato.fecha,
+        }),
+      }));
+
+      const clasificacionInvalida = clasificacionesPorModalidad.find(
+        (item) => !item.clasificacion.valido
+      );
+
+      if (clasificacionInvalida) {
         errores.push(
-          `${datos.nombre} ${datos.apellidos}: ${clasificacion.observaciones.join(', ')}`
+          `${datos.nombre} ${datos.apellidos} (${clasificacionInvalida.modalidad}): ${clasificacionInvalida.clasificacion.observaciones.join(', ')}`
         );
         return;
       }
 
+      const clasificacionBase = clasificacionesPorModalidad[0].clasificacion;
       const nuevoId = `ATL_${baseTs}_${idx + 1}`;
       const nombreCompleto = datos.nombre.trim();
       const apellidosCompletos = datos.apellidos.trim();
@@ -1933,36 +2694,49 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
         ci: (datos.ci || '').trim() || 'S/N',
         email: emailFinal,
         fechaNacimiento: fechaNacimientoEfectiva,
-        edad: clasificacion.edadCalculada,
+        edad: clasificacionBase.edadCalculada,
         genero: datos.genero,
         gradoCinturon: datos.gradoCinturon,
-        categoriaGrado: clasificacion.categoriaGrado,
-        pesoDeclaradoKg: datos.pesoDeclaradoKg,
+        categoriaGrado: clasificacionBase.categoriaGrado,
+        pesoDeclaradoKg: pesoEfectivo,
       });
 
-      nuevasInscripciones.push({
-        id: `INSC_${nuevoId}`,
-        competidorId: nuevoId,
-        campeonatoId: campeonato.id,
-        clubId: clubIdEfectivo,
-        categoriaId:
-          modalidad === 'POOMSAE'
-            ? `POOMSAE_${clasificacion.rangoEdad}`
-            : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`,
-        pesoDeclarado: datos.pesoDeclaradoKg,
-        estado: 'PENDIENTE',
-        fechaRegistro: hoy,
-        observaciones: `Carga masiva Excel • ${clasificacion.descripcionCategoria}`,
+      clasificacionesPorModalidad.forEach(({ modalidad: mod, clasificacion }) => {
+        nuevasInscripciones.push({
+          id: `INSC_${campeonato.id}_${nuevoId}_${mod}`,
+          competidorId: nuevoId,
+          campeonatoId: campeonato.id,
+          clubId: clubIdEfectivo,
+          categoriaId:
+            mod === 'POOMSAE'
+              ? `POOMSAE_${clasificacion.rangoEdad}`
+              : `${clasificacion.rangoEdad}_${clasificacion.divisionPeso || 'LIBRE'}`,
+          pesoDeclarado: pesoEfectivo,
+          estado: 'PENDIENTE',
+          fechaRegistro: hoy,
+          observaciones: `Carga masiva Excel (${mod === 'POOMSAE' ? 'Poomsae' : 'Kyorugui'}) • ${clasificacion.descripcionCategoria}`,
+        });
       });
     });
 
     if (nuevosCompetidores.length > 0) {
       setCompetidores(prev => [...prev, ...nuevosCompetidores]);
       setInscripciones(prev => [...prev, ...nuevasInscripciones]);
+
+      if (firebaseConfigurado && auth?.currentUser) {
+        void guardarAtletasEInscripcionesFirestore(nuevosCompetidores, nuevasInscripciones)
+          .then(() => setErrorSyncAtletas(null))
+          .catch((err) => {
+            console.error('Error guardando carga masiva de atletas en Firestore:', err);
+            setErrorSyncAtletas(err?.message || 'No se pudo guardar la carga masiva en Firestore');
+          });
+      }
     }
 
     const registrados = nuevosCompetidores.length;
+    const totalInscripciones = nuevasInscripciones.length;
     const omitidos = errores.length;
+    const sufijoFirestore = firebaseConfigurado && auth?.currentUser ? ' en Cloud Firestore' : '';
 
     return {
       exito: registrados > 0,
@@ -1971,24 +2745,24 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       errores,
       mensaje:
         registrados > 0
-          ? `Se registraron ${registrados} competidor${registrados === 1 ? '' : 'es'} con asignación automática de categoría${omitidos > 0 ? ` (${omitidos} omitidos por validación)` : ''}.`
+          ? `Se registraron ${registrados} competidor${registrados === 1 ? '' : 'es'} (${totalInscripciones} inscripci${totalInscripciones === 1 ? 'ón' : 'ones'} en Kyorugui/Poomsae)${sufijoFirestore}${omitidos > 0 ? ` (${omitidos} omitidos por validación)` : ''}.`
           : `No se pudo registrar ningún competidor. ${errores[0] || ''}`,
     };
   };
 
-  // Solo PRESIDENTE puede generar llaves
+  // Solo ADMINISTRADOR puede generar llaves
   const generarLlavesParaCategoria = (
     categoriaId: string,
     areaTatami: number,
     horaInicio: string = '10:00',
     duracionEstimadaMinutos: number = 10
   ) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
-      alert('Acceso Denegado: Solo el Presidente/Organizador puede generar o modificar las llaves oficiales.');
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
+      alert('Acceso Denegado: Solo el Administrador puede generar o modificar las llaves oficiales.');
       return false;
     }
 
-    const inscripcionesCat = inscripciones.filter(
+    const inscripcionesCat = inscripcionesDelCampeonato.filter(
       i => i.categoriaId === categoriaId && (i.estado === 'APROBADA' || i.estado === 'PENDIENTE')
     );
 
@@ -2007,18 +2781,28 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       areaInicioId: areaTatami,
       horaInicio,
       duracionEstimadaMinutos,
-      combateNumeroInicio: combates.length + 100,
+      combateNumeroInicio: combatesDelCampeonato.length + 100,
     });
 
+    const idsCombatesAnteriores = combates
+      .filter(c => c.campeonatoId === campeonato.id && c.categoriaId === categoriaId)
+      .map(c => c.id);
+
     setCombates(prev => [
-      ...prev.filter(c => c.categoriaId !== categoriaId),
+      ...prev.filter(c => !(c.campeonatoId === campeonato.id && c.categoriaId === categoriaId)),
       ...resultado.combates
     ]);
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void reemplazarCombatesCategoriaFirestore(idsCombatesAnteriores, resultado.combates).catch((err) => {
+        console.error('Error guardando llaves en Firestore:', err);
+      });
+    }
 
     return true;
   };
 
-  // Solo ASISTENTE_TECNICO_INSPECCION o PRESIDENTE pueden registrar pesaje
+  // Solo ASISTENTE_TECNICO_INSPECCION o ADMINISTRADOR pueden registrar pesaje
   const registrarPesaje = (
     inscripcionId: string,
     pesoOficialKg: number,
@@ -2043,14 +2827,16 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       mensaje,
     });
 
-    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_INSPECCION' && usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_INSPECCION' && usuarioActual.rol !== 'ADMINISTRADOR') {
       const msg = 'Acceso Denegado: Solo el Asistente Técnico de Inspección/Pesaje puede validar pesos en báscula.';
       alert(msg);
       return resultadoErrorBase(msg);
     }
 
-    const inscripcion = inscripciones.find(i => i.id === inscripcionId);
-    if (!inscripcion) return resultadoErrorBase('Inscripción no encontrada.');
+    const inscripcion = inscripciones.find(
+      i => i.id === inscripcionId && i.campeonatoId === campeonato.id
+    );
+    if (!inscripcion) return resultadoErrorBase('Inscripción no encontrada en el campeonato activo.');
 
     const atleta = competidores.find(c => c.id === inscripcion.competidorId);
     if (!atleta) return resultadoErrorBase('Competidor no encontrado.');
@@ -2142,12 +2928,14 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       }
     }));
 
-    if (aprobado) {
-      setInscripciones(prev => prev.map(i => i.id === inscripcionId ? { ...i, estado: 'APROBADA' } : i));
-    } else if (descalificado) {
-      setInscripciones(prev => prev.map(i => i.id === inscripcionId ? { ...i, estado: 'RECHAZADA' } : i));
-    } else {
-      setInscripciones(prev => prev.map(i => i.id === inscripcionId ? { ...i, estado: 'OBSERVADA' } : i));
+    const nuevoEstadoInsc = aprobado ? 'APROBADA' : descalificado ? 'RECHAZADA' : 'OBSERVADA';
+    setInscripciones(prev =>
+      prev.map(i => (i.id === inscripcionId ? { ...i, estado: nuevoEstadoInsc } : i))
+    );
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarInscripcionFirestore({ ...inscripcion, estado: nuevoEstadoInsc }).catch((err) => {
+        console.error('Error actualizando estado de inscripción tras pesaje en Firestore:', err);
+      });
     }
 
     let mensaje = '';
@@ -2186,18 +2974,20 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // Reiniciar contador de intentos de pesaje (solo Administrador / Presidente)
+  // Reiniciar contador de intentos de pesaje (solo Administrador)
   const reiniciarIntentosPesaje = (inscripcionId: string) => {
-    if (usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ADMINISTRADOR') {
       return {
         exito: false,
-        mensaje: 'Acceso Denegado: Solo el Administrador (Presidente ADTKDLP) puede reiniciar los intentos de pesaje.',
+        mensaje: 'Acceso Denegado: Solo el Administrador puede reiniciar los intentos de pesaje.',
       };
     }
 
-    const inscripcion = inscripciones.find(i => i.id === inscripcionId);
+    const inscripcion = inscripciones.find(
+      i => i.id === inscripcionId && i.campeonatoId === campeonato.id
+    );
     if (!inscripcion) {
-      return { exito: false, mensaje: 'Inscripción no encontrada.' };
+      return { exito: false, mensaje: 'Inscripción no encontrada en el campeonato activo.' };
     }
 
     setPesajes(prev => {
@@ -2208,6 +2998,11 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     setInscripciones(prev =>
       prev.map(i => (i.id === inscripcionId ? { ...i, estado: 'PENDIENTE' } : i))
     );
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarInscripcionFirestore({ ...inscripcion, estado: 'PENDIENTE' }).catch((err) => {
+        console.error('Error reiniciando estado de inscripción en Firestore:', err);
+      });
+    }
 
     return {
       exito: true,
@@ -2215,7 +3010,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // Solo ASISTENTE_TECNICO_INSPECCION o PRESIDENTE pueden registrar inspección
+  // Solo ASISTENTE_TECNICO_INSPECCION o ADMINISTRADOR pueden registrar inspección
   const registrarInspeccion = (
     combateId: string, 
     inscripcionId: string, 
@@ -2228,7 +3023,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       empeineras: boolean;
     }
   ) => {
-    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_INSPECCION' && usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_INSPECCION' && usuarioActual.rol !== 'ADMINISTRADOR') {
       alert('Acceso Denegado: Solo el Asistente Técnico de Inspección puede registrar el chequeo de equipo.');
       return false;
     }
@@ -2256,38 +3051,50 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     return conforme;
   };
 
-  // Solo ASISTENTE_TECNICO_JUEZ o PRESIDENTE pueden modificar puntos
+  // Solo ASISTENTE_TECNICO_JUEZ o ADMINISTRADOR pueden modificar puntos
   const actualizarPuntosCombate = (combateId: string, puntosRojo: number, puntosAzul: number) => {
-    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_JUEZ' && usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_JUEZ' && usuarioActual.rol !== 'ADMINISTRADOR') {
       alert('Acceso Denegado: Solo el Juez / Asistente Técnico de Tatami puede registrar o modificar puntajes.');
       return;
     }
 
-    setCombates(prev => prev.map(c => {
-      if (c.id === combateId) {
-        return {
-          ...c,
-          puntajeRojo: Math.max(0, puntosRojo),
-          puntajeAzul: Math.max(0, puntosAzul),
-          estado: 'EN_CURSO',
-        };
-      }
-      return c;
-    }));
+    const actual = combates.find(c => c.id === combateId && c.campeonatoId === campeonato.id);
+    if (!actual) return;
+
+    const combateActualizado: Combate = {
+      ...actual,
+      puntajeRojo: Math.max(0, puntosRojo),
+      puntajeAzul: Math.max(0, puntosAzul),
+      estado: 'EN_CURSO',
+    };
+
+    setCombates(prev => prev.map(c => (c.id === combateId ? combateActualizado : c)));
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarCombatesFirestore([combateActualizado]).catch((err) => {
+        console.error('Error guardando puntaje de combate en Firestore:', err);
+      });
+    }
   };
 
   const cambiarEstadoCombate = (combateId: string, nuevoEstado: Combate['estado']) => {
-    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_JUEZ' && usuarioActual.rol !== 'PRESIDENTE') {
-      alert('Acceso Denegado: Solo el Juez o Presidente pueden cambiar el estado del combate.');
+    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_JUEZ' && usuarioActual.rol !== 'ADMINISTRADOR') {
+      alert('Acceso Denegado: Solo el Juez o Administrador pueden cambiar el estado del combate.');
       return;
     }
 
-    setCombates(prev => prev.map(c => {
-      if (c.id === combateId) {
-        return { ...c, estado: nuevoEstado };
-      }
-      return c;
-    }));
+    const actual = combates.find(c => c.id === combateId && c.campeonatoId === campeonato.id);
+    if (!actual) return;
+
+    const combateActualizado: Combate = { ...actual, estado: nuevoEstado };
+
+    setCombates(prev => prev.map(c => (c.id === combateId ? combateActualizado : c)));
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarCombatesFirestore([combateActualizado]).catch((err) => {
+        console.error('Error guardando estado de combate en Firestore:', err);
+      });
+    }
   };
 
   const declararGanadorCombate = (
@@ -2295,51 +3102,73 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     colorGanador: 'ROJO' | 'AZUL', 
     tipoVictoria: Combate['tipoVictoria'] = 'PUNTOS'
   ) => {
-    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_JUEZ' && usuarioActual.rol !== 'PRESIDENTE') {
+    if (usuarioActual.rol !== 'ASISTENTE_TECNICO_JUEZ' && usuarioActual.rol !== 'ADMINISTRADOR') {
       alert('Acceso Denegado: Solo el Asistente Técnico / Juez de Mesa puede oficializar el resultado.');
       return;
     }
 
-    setCombates(prev => {
-      const copia = [...prev];
-      const index = copia.findIndex(c => c.id === combateId);
-      if (index === -1) return prev;
+    const actual = combates.find(c => c.id === combateId && c.campeonatoId === campeonato.id);
+    if (!actual) return;
 
-      const c = { ...copia[index] };
-      const ganadorId = colorGanador === 'ROJO' ? c.competidorRojoId : c.competidorAzulId;
-      
-      c.ganadorId = ganadorId;
-      c.colorGanador = colorGanador;
-      c.tipoVictoria = tipoVictoria;
-      c.estado = 'FINALIZADO';
-      copia[index] = c;
+    const ganadorId = colorGanador === 'ROJO' ? actual.competidorRojoId : actual.competidorAzulId;
+    const combateActualizado: Combate = {
+      ...actual,
+      ganadorId,
+      colorGanador,
+      tipoVictoria,
+      estado: 'FINALIZADO',
+    };
 
-      if (c.siguienteCombateId) {
-        const nextIndex = copia.findIndex(nc => nc.id === c.siguienteCombateId);
-        if (nextIndex !== -1) {
-          const nextCombate = { ...copia[nextIndex] };
-          const esEsquinaRoja = c.posicionEnRonda % 2 === 0;
-          const nombreGanador = colorGanador === 'ROJO' ? c.nombreRojo : c.nombreAzul;
-          const clubGanador = colorGanador === 'ROJO' ? c.clubRojoNombre : c.clubAzulNombre;
+    const combatesModificados: Combate[] = [combateActualizado];
+    let nextCombateActualizado: Combate | null = null;
 
-          if (esEsquinaRoja) {
-            nextCombate.competidorRojoId = ganadorId;
-            nextCombate.nombreRojo = nombreGanador;
-            nextCombate.clubRojoNombre = clubGanador;
-          } else {
-            nextCombate.competidorAzulId = ganadorId;
-            nextCombate.nombreAzul = nombreGanador;
-            nextCombate.clubAzulNombre = clubGanador;
-          }
-          copia[nextIndex] = nextCombate;
-        }
+    if (actual.siguienteCombateId) {
+      const siguiente = combates.find(
+        nc => nc.id === actual.siguienteCombateId && nc.campeonatoId === campeonato.id
+      );
+      if (siguiente) {
+        const esEsquinaRoja = actual.posicionEnRonda % 2 === 0;
+        const nombreGanador = colorGanador === 'ROJO' ? actual.nombreRojo : actual.nombreAzul;
+        const clubGanador = colorGanador === 'ROJO' ? actual.clubRojoNombre : actual.clubAzulNombre;
+        nextCombateActualizado = {
+          ...siguiente,
+          ...(esEsquinaRoja
+            ? {
+                competidorRojoId: ganadorId,
+                nombreRojo: nombreGanador,
+                clubRojoNombre: clubGanador,
+              }
+            : {
+                competidorAzulId: ganadorId,
+                nombreAzul: nombreGanador,
+                clubAzulNombre: clubGanador,
+              }),
+        };
+        combatesModificados.push(nextCombateActualizado);
       }
+    }
 
-      return copia;
-    });
+    setCombates(prev =>
+      prev.map(c => {
+        if (c.id === combateActualizado.id) return combateActualizado;
+        if (nextCombateActualizado && c.id === nextCombateActualizado.id) {
+          return nextCombateActualizado;
+        }
+        return c;
+      })
+    );
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void guardarCombatesFirestore(combatesModificados).catch((err) => {
+        console.error('Error guardando resultado oficial de combate en Firestore:', err);
+      });
+    }
   };
 
-  const rankingClubes = calcularRankingClubes(combates, clubes);
+  const rankingClubes = useMemo(
+    () => calcularRankingClubes(combatesDelCampeonato, clubes),
+    [combatesDelCampeonato, clubes]
+  );
 
   return (
     <ChampionshipContext.Provider value={{
@@ -2352,6 +3181,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       firebaseAuthActivo,
       firebaseAuthEmail,
       errorSyncCampeonatos,
+      atletasSincronizadosFirestore,
+      errorSyncAtletas,
       iniciarSesionEmailPassword,
       registrarNuevoUsuario,
       recuperarContrasena,
@@ -2363,18 +3194,18 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       vistaActiva,
       setVistaActiva,
       municipios,
+      municipiosSincronizadosFirestore,
       categorias,
-      categoriasSincronizadasFirestore,
-      cantidadCategoriasEnFirestore,
       campeonatosSincronizadosFirestore,
       cantidadCampeonatosEnFirestore,
       clubes,
       usuarios,
-      competidores,
-      inscripciones,
-      pesajes,
-      inspecciones,
-      combates,
+      competidores: competidoresDelCampeonato,
+      inscripciones: inscripcionesDelCampeonato,
+      pesajes: pesajesDelCampeonato,
+      inspecciones: inspeccionesDelCampeonato,
+      combates: combatesDelCampeonato,
+      sorteosFormas,
       actualizarCampeonato,
       agregarCampeonato,
       seleccionarCampeonato,
@@ -2384,13 +3215,14 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       corregirPesoInscripcion,
       editarInscripcionAtleta,
       eliminarInscripcionAtleta,
+      ajustarDatosAtletaAdmin,
+      eliminarInscripcionAdmin,
+      sortearFormasCategoria,
+      limpiarSorteoFormasCategoria,
       agregarMunicipio,
       editarMunicipio,
       eliminarMunicipio,
-      agregarCategoria,
-      actualizarCategoria,
-      eliminarCategoria,
-      migrarCatalogoCategoriasFirestore,
+      migrarMunicipiosFirestore,
       agregarClub,
       editarClub,
       eliminarClub,

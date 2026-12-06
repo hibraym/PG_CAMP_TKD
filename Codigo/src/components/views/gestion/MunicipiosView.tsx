@@ -12,28 +12,68 @@ import {
   Pencil,
   Save,
   X,
+  Cloud,
+  CloudUpload,
+  Mail,
+  Phone,
 } from 'lucide-react';
 
 export const MunicipiosView: React.FC = () => {
-  const { municipios, clubes, agregarMunicipio, editarMunicipio, eliminarMunicipio } =
-    useChampionship();
+  const {
+    municipios,
+    municipiosSincronizadosFirestore,
+    firebaseAuthActivo,
+    clubes,
+    agregarMunicipio,
+    editarMunicipio,
+    eliminarMunicipio,
+    migrarMunicipiosFirestore,
+  } = useChampionship();
 
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [municipio, setMunicipio] = useState('');
   const [nombreAsociacion, setNombreAsociacion] = useState('');
+  const [siglas, setSiglas] = useState('');
+  const [correo, setCorreo] = useState('');
+  const [celular, setCelular] = useState('');
+  const [subiendo, setSubiendo] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
+  const handleSubirInicialesFirestore = async () => {
+    setMensaje(null);
+    setSubiendo(true);
+    try {
+      const res = await migrarMunicipiosFirestore();
+      setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    } finally {
+      setSubiendo(false);
+    }
+  };
 
   const cancelarEdicion = () => {
     setEditandoId(null);
     setMunicipio('');
     setNombreAsociacion('');
+    setSiglas('');
+    setCorreo('');
+    setCelular('');
   };
 
-  const iniciarEdicion = (id: string, nombreMun: string, nombreAsoc: string) => {
+  const iniciarEdicion = (
+    id: string,
+    nombreMun: string,
+    nombreAsoc: string,
+    siglasMun?: string,
+    correoMun?: string,
+    celularMun?: string
+  ) => {
     setMensaje(null);
     setEditandoId(id);
     setMunicipio(nombreMun);
     setNombreAsociacion(nombreAsoc);
+    setSiglas(siglasMun || '');
+    setCorreo(correoMun || '');
+    setCelular(celularMun || '');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -44,6 +84,9 @@ export const MunicipiosView: React.FC = () => {
       const res = editarMunicipio(editandoId, {
         municipio,
         nombre: nombreAsociacion || `Asociación Municipal de Taekwondo ${municipio}`,
+        siglas,
+        correo,
+        celular,
       });
       setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
       if (res.exito) {
@@ -55,11 +98,17 @@ export const MunicipiosView: React.FC = () => {
     const res = agregarMunicipio({
       municipio,
       nombre: nombreAsociacion || `Asociación Municipal de Taekwondo ${municipio}`,
+      siglas,
+      correo,
+      celular,
     });
     setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
     if (res.exito) {
       setMunicipio('');
       setNombreAsociacion('');
+      setSiglas('');
+      setCorreo('');
+      setCelular('');
     }
   };
 
@@ -99,9 +148,34 @@ export const MunicipiosView: React.FC = () => {
             Registra, edita y elimina las asociaciones municipales afiliadas a la ADTKDLP.
           </p>
         </div>
-        <div className="bg-slate-950 border border-slate-800 rounded-xl px-5 py-2.5 text-center">
-          <span className="text-[10px] text-slate-400 uppercase font-bold block">Total Municipios</span>
-          <span className="text-xl font-black text-rose-400">{municipios.length}</span>
+        <div className="flex items-center gap-3 flex-wrap">
+          <div
+            className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center space-x-1.5 ${
+              municipiosSincronizadosFirestore
+                ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                : 'bg-slate-950 border-slate-800 text-slate-400'
+            }`}
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>
+              {municipiosSincronizadosFirestore ? 'Sincronizado Firestore' : 'Modo Local'}
+            </span>
+          </div>
+          {firebaseAuthActivo && municipios.length === 0 && (
+            <button
+              type="button"
+              disabled={subiendo}
+              onClick={handleSubirInicialesFirestore}
+              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5 transition"
+            >
+              <CloudUpload className="w-4 h-4" />
+              <span>{subiendo ? 'Subiendo...' : 'Cargar municipios base a Firestore'}</span>
+            </button>
+          )}
+          <div className="bg-slate-950 border border-slate-800 rounded-xl px-5 py-2.5 text-center">
+            <span className="text-[10px] text-slate-400 uppercase font-bold block">Total Municipios</span>
+            <span className="text-xl font-black text-rose-400">{municipios.length}</span>
+          </div>
         </div>
       </div>
 
@@ -181,6 +255,50 @@ export const MunicipiosView: React.FC = () => {
             />
           </div>
 
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">Siglas:</label>
+            <input
+              type="text"
+              required
+              maxLength={20}
+              value={siglas}
+              onChange={(e) => setSiglas(e.target.value.toUpperCase())}
+              placeholder="Ej. AMTLP, AMTEA, AMTV"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono uppercase tracking-wider focus:outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">Correo Electrónico:</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                <input
+                  type="email"
+                  value={correo}
+                  onChange={(e) => setCorreo(e.target.value)}
+                  placeholder="asociacion@correo.bo"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white font-mono focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">Celular / WhatsApp:</label>
+              <div className="relative">
+                <Phone className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                <input
+                  type="tel"
+                  maxLength={30}
+                  value={celular}
+                  onChange={(e) => setCelular(e.target.value)}
+                  placeholder="Ej. +591 71500001"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white font-mono focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="flex items-center gap-2">
             {editandoId && (
               <button
@@ -226,21 +344,40 @@ export const MunicipiosView: React.FC = () => {
                   }`}
                 >
                   <div>
-                    <div className="flex items-center space-x-2">
+                    <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                       <MapPin className="w-4 h-4 text-rose-400 flex-shrink-0" />
                       <strong className="text-sm font-black text-white">{m.municipio}</strong>
+                      {m.siglas && (
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-950/70 border border-rose-700/60 text-rose-300">
+                          {m.siglas}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5">{m.nombre}</p>
-                    <span className="inline-flex items-center space-x-1 text-[11px] text-blue-400 mt-1.5 font-semibold">
-                      <Building2 className="w-3 h-3" />
-                      <span>{clubesEnMunicipio} club(es) afiliado(s)</span>
-                    </span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-[11px]">
+                      <span className="inline-flex items-center space-x-1 text-blue-400 font-semibold">
+                        <Building2 className="w-3 h-3" />
+                        <span>{clubesEnMunicipio} club(es) afiliado(s)</span>
+                      </span>
+                      {m.correo && (
+                        <span className="inline-flex items-center space-x-1 text-amber-300 font-mono">
+                          <Mail className="w-3 h-3 text-slate-500" />
+                          <span>{m.correo}</span>
+                        </span>
+                      )}
+                      {m.celular && (
+                        <span className="inline-flex items-center space-x-1 text-emerald-300 font-mono">
+                          <Phone className="w-3 h-3 text-slate-500" />
+                          <span>{m.celular}</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center space-x-1.5 flex-shrink-0">
                     <button
                       type="button"
-                      onClick={() => iniciarEdicion(m.id, m.municipio, m.nombre)}
+                      onClick={() => iniciarEdicion(m.id, m.municipio, m.nombre, m.siglas, m.correo, m.celular)}
                       title="Editar municipio"
                       className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-400 hover:border-amber-700 transition"
                     >

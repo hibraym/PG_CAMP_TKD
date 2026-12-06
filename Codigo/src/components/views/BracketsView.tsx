@@ -7,7 +7,7 @@ import { Trophy, RefreshCw, CheckCircle, Printer } from 'lucide-react';
 export const BracketsView: React.FC = () => {
   const { combates, usuarioActual, generarLlavesParaCategoria } = useChampionship();
 
-  const esPresidente = usuarioActual.rol === 'PRESIDENTE';
+  const esAdministrador = usuarioActual.rol === 'ADMINISTRADOR';
 
   // Obtener las categorías que tienen combates
   const categoriasDisponibles = Array.from(new Set(combates.map(c => c.categoriaId)));
@@ -59,7 +59,7 @@ export const BracketsView: React.FC = () => {
             ))}
           </select>
 
-          {esPresidente ? (
+          {esAdministrador ? (
             <button
               onClick={() => generarLlavesParaCategoria(categoriaSeleccionada, 1)}
               className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded transition shadow"

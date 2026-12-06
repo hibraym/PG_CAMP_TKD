@@ -11,6 +11,7 @@ import {
   TODOS_LOS_GRADOS_CINTURON,
 } from '@/core/rules/classificationEngine';
 import { Genero, Modalidad } from '@/types';
+import { obtenerFechaActualIso } from '@/lib/mockData';
 
 export interface FilaExcelAtleta {
   idTemp: string;
@@ -28,8 +29,13 @@ export interface FilaExcelAtleta {
   gradoOriginal: string;
   ci: string;
   email: string;
+  incluyeKyorugui: boolean;
+  incluyePoomsae: boolean;
+  modalidades: Modalidad[];
   modalidad: Modalidad;
   clasificacion: ResultadoClasificacion | null;
+  clasificacionKyorugui: ResultadoClasificacion | null;
+  clasificacionPoomsae: ResultadoClasificacion | null;
   errores: string[];
   advertencias: string[];
   valido: boolean;
@@ -201,10 +207,64 @@ function parsearGenero(valor: string): { genero: Genero; inferido: boolean } {
   return { genero: 'MASCULINO', inferido: true };
 }
 
-function parsearModalidad(valor: string): Modalidad {
+function parsearBooleanoExcel(valor: string): boolean | null {
   const n = normalizarTexto(valor);
-  if (n.includes('poomsae') || n.includes('forma')) return 'POOMSAE';
-  return 'KYORUGUI';
+  if (!n) return null;
+  if (
+    n === 'si' ||
+    n === 's' ||
+    n === 'x' ||
+    n === '1' ||
+    n === 'true' ||
+    n === 'yes' ||
+    n === 'y' ||
+    n === 'ok' ||
+    n === 'marcado'
+  ) {
+    return true;
+  }
+  if (n === 'no' || n === 'n' || n === '0' || n === 'false') {
+    return false;
+  }
+  return null;
+}
+
+function parsearModalidadesDesdeFila(
+  kyoruguiRaw: string,
+  poomsaeRaw: string,
+  modalidadRaw: string
+): { incluyeKyorugui: boolean; incluyePoomsae: boolean } {
+  const kyoBool = parsearBooleanoExcel(kyoruguiRaw);
+  const poomBool = parsearBooleanoExcel(poomsaeRaw);
+
+  if (kyoBool !== null || poomBool !== null) {
+    return {
+      incluyeKyorugui: kyoBool === true,
+      incluyePoomsae: poomBool === true,
+    };
+  }
+
+  const nMod = normalizarTexto(modalidadRaw);
+  if (nMod) {
+    const tieneAmbos =
+      nMod.includes('ambas') ||
+      nMod.includes('ambos') ||
+      nMod.includes('dos') ||
+      ((nMod.includes('kyorugui') || nMod.includes('combate')) &&
+        (nMod.includes('poomsae') || nMod.includes('forma')));
+    if (tieneAmbos) {
+      return { incluyeKyorugui: true, incluyePoomsae: true };
+    }
+    if (nMod.includes('poomsae') || nMod.includes('forma')) {
+      return { incluyeKyorugui: false, incluyePoomsae: true };
+    }
+    if (nMod.includes('kyorugui') || nMod.includes('combate')) {
+      return { incluyeKyorugui: true, incluyePoomsae: false };
+    }
+  }
+
+  // Si no se especificó ninguna columna de modalidad, por defecto Kyorugui
+  return { incluyeKyorugui: true, incluyePoomsae: false };
 }
 
 function crearFechaUTCParaExcel(fechaISO: string): Date {
@@ -224,9 +284,21 @@ function crearFechaUTCParaExcel(fechaISO: string): Date {
 
 /**
  * Re-evalúa validación, edad calculada desde fecha de nacimiento y clasificación automática WT/FBT
+ * soportando Kyorugui, Poomsae o ambas modalidades simultáneamente.
  */
 export function validarYClasificarFila(
-  fila: Omit<FilaExcelAtleta, 'edad' | 'clasificacion' | 'errores' | 'advertencias' | 'valido'>,
+  fila: Omit<
+    FilaExcelAtleta,
+    | 'edad'
+    | 'modalidad'
+    | 'modalidades'
+    | 'clasificacion'
+    | 'clasificacionKyorugui'
+    | 'clasificacionPoomsae'
+    | 'errores'
+    | 'advertencias'
+    | 'valido'
+  > & { modalidad?: Modalidad },
   fechaEvento: string,
   advertenciaInicial?: string
 ): FilaExcelAtleta {
@@ -239,6 +311,16 @@ export function validarYClasificarFila(
   const aPaterno = capitalizarNombre(fila.apellidoPaterno);
   const aMaterno = capitalizarNombre(fila.apellidoMaterno);
   const emailNormalizado = fila.email.trim().toLowerCase();
+
+  const incluyeKyorugui = Boolean(fila.incluyeKyorugui);
+  const incluyePoomsae = Boolean(fila.incluyePoomsae);
+  const modalidades: Modalidad[] = [];
+  if (incluyeKyorugui) modalidades.push('KYORUGUI');
+  if (incluyePoomsae) modalidades.push('POOMSAE');
+
+  if (modalidades.length === 0) {
+    errores.push('Seleccione al menos una modalidad (Kyorugui o Poomsae)');
+  }
 
   if (!pNombre) {
     errores.push('Falta Nombre 1');
@@ -261,12 +343,14 @@ export function validarYClasificarFila(
     }
   }
 
-  if (fila.modalidad === 'KYORUGUI') {
+  if (incluyeKyorugui) {
     if (fila.pesoKg === null || Number.isNaN(fila.pesoKg) || fila.pesoKg <= 0) {
-      errores.push('Peso inválido o vacío');
+      errores.push('Peso obligatorio para Kyorugui');
     } else if (fila.pesoKg < 10 || fila.pesoKg > 200) {
       advertencias.push(`Verifique el peso ingresado (${fila.pesoKg} kg)`);
     }
+  } else if (fila.pesoKg !== null && !Number.isNaN(fila.pesoKg) && fila.pesoKg > 0 && (fila.pesoKg < 10 || fila.pesoKg > 200)) {
+    advertencias.push(`Verifique el peso ingresado (${fila.pesoKg} kg)`);
   }
 
   const gradoNormalizado = normalizarGradoCinturon(fila.gradoCinturon);
@@ -282,28 +366,47 @@ export function validarYClasificarFila(
     advertencias.push('Género no especificado; asignado MASCULINO por defecto (editable)');
   }
 
-  let clasificacion: ResultadoClasificacion | null = null;
-  if (
-    fechaISO &&
-    edadCalculada !== null &&
-    edadCalculada >= 6 &&
-    gradoNormalizado &&
-    (fila.modalidad === 'POOMSAE' || (fila.pesoKg !== null && fila.pesoKg > 0))
-  ) {
-    clasificacion = clasificarCompetidor({
-      fechaNacimiento: fechaISO,
-      pesoKg: fila.pesoKg || 0,
-      gradoCinturon: gradoNormalizado,
-      genero: fila.genero,
-      modalidad: fila.modalidad,
-      fechaEvento,
-    });
-    if (!clasificacion.valido) {
-      errores.push(...clasificacion.observaciones);
+  let clasificacionKyorugui: ResultadoClasificacion | null = null;
+  let clasificacionPoomsae: ResultadoClasificacion | null = null;
+
+  if (fechaISO && edadCalculada !== null && edadCalculada >= 6 && gradoNormalizado) {
+    if (incluyeKyorugui && fila.pesoKg !== null && fila.pesoKg > 0) {
+      clasificacionKyorugui = clasificarCompetidor({
+        fechaNacimiento: fechaISO,
+        pesoKg: fila.pesoKg,
+        gradoCinturon: gradoNormalizado,
+        genero: fila.genero,
+        modalidad: 'KYORUGUI',
+        fechaEvento,
+      });
+      if (!clasificacionKyorugui.valido) {
+        errores.push(...clasificacionKyorugui.observaciones);
+      }
+    }
+
+    if (incluyePoomsae) {
+      clasificacionPoomsae = clasificarCompetidor({
+        fechaNacimiento: fechaISO,
+        pesoKg: fila.pesoKg || 0,
+        gradoCinturon: gradoNormalizado,
+        genero: fila.genero,
+        modalidad: 'POOMSAE',
+        fechaEvento,
+      });
+      if (!clasificacionPoomsae.valido) {
+        errores.push(...clasificacionPoomsae.observaciones);
+      }
     }
   }
 
-  const valido = errores.length === 0 && clasificacion !== null && clasificacion.valido;
+  const clasificacionPrincipal = clasificacionKyorugui || clasificacionPoomsae;
+  const modalidadPrincipal: Modalidad = incluyeKyorugui ? 'KYORUGUI' : 'POOMSAE';
+
+  const valido =
+    errores.length === 0 &&
+    modalidades.length > 0 &&
+    (!incluyeKyorugui || Boolean(clasificacionKyorugui?.valido)) &&
+    (!incluyePoomsae || Boolean(clasificacionPoomsae?.valido));
 
   return {
     ...fila,
@@ -315,7 +418,13 @@ export function validarYClasificarFila(
     fechaNacimiento: fechaISO || fila.fechaNacimiento,
     edad: edadCalculada,
     gradoCinturon: gradoNormalizado || fila.gradoCinturon,
-    clasificacion,
+    incluyeKyorugui,
+    incluyePoomsae,
+    modalidades,
+    modalidad: modalidadPrincipal,
+    clasificacion: clasificacionPrincipal,
+    clasificacionKyorugui,
+    clasificacionPoomsae,
     errores,
     advertencias,
     valido,
@@ -325,14 +434,15 @@ export function validarYClasificarFila(
 
 /**
  * Construye el ArrayBuffer de la plantilla Excel (.xlsx) oficial con:
- * - Fecha de Nacimiento con cálculo automático de Edad a la fecha del campeonato
+ * - Fecha de Inicio del Evento visible en cabecera (Registro_Atletas!N2 y Catalogos!D6)
+ * - Fecha de Nacimiento con cálculo automático de Edad exacta a la fecha de inicio del evento
  * - Listas desplegables reales en Excel para Grado (19 grados oficiales) y Género
  * - Fórmulas en vivo que autoseleccionan Edad, Categoría de Grado, Rango de Edad y Categoría Oficial WT/FBT
  */
 export async function construirBufferPlantillaExcel(
   nombreClub?: string,
   nombreCampeonato?: string,
-  fechaEvento: string = new Date().toISOString().split('T')[0]
+  fechaEvento: string = obtenerFechaActualIso()
 ): Promise<ArrayBuffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Sistema de Gestión de Campeonatos de Taekwondo - ADTKDLP';
@@ -348,7 +458,7 @@ export async function construirBufferPlantillaExcel(
   });
 
   // Título principal
-  ws.mergeCells('A1:N1');
+  ws.mergeCells('A1:P1');
   const tituloCell = ws.getCell('A1');
   tituloCell.value = `PLANTILLA DE INSCRIPCIÓN MASIVA DE ATLETAS — ${nombreCampeonato || 'CAMPEONATO DE TAEKWONDO WT / ADTKDLP'}`;
   tituloCell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -356,36 +466,58 @@ export async function construirBufferPlantillaExcel(
   tituloCell.alignment = { vertical: 'middle', horizontal: 'center' };
   ws.getRow(1).height = 28;
 
-  // Subtítulo con instrucciones rápidas
-  ws.mergeCells('A2:N2');
+  // Subtítulo con instrucciones rápidas + Fecha de Inicio del Evento visible (base del cálculo de edad)
+  ws.mergeCells('A2:M2');
   const subCell = ws.getCell('A2');
-  subCell.value = `${nombreClub ? `Club: ${nombreClub} | ` : ''}Complete columnas A–J (* obligatorios). Ingrese Fecha de Nacimiento (AAAA-MM-DD o DD/MM/AAAA): la Edad (col. K) y la Categoría (cols. L–N) se calculan automáticamente.`;
+  subCell.value = `${nombreClub ? `Club: ${nombreClub} | ` : ''}Complete A–L (* obligatorios). Marque SI en Kyorugui (col. I) y/o Poomsae (col. J); puede marcar ambas. Edad (col. M) según fecha en P2.`;
   subCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF1E3A8A' } };
   subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
   subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(2).height = 22;
+
+  ws.mergeCells('N2:O2');
+  const fechaLabelCell = ws.getCell('N2');
+  fechaLabelCell.value = 'Fecha Inicio del Evento:';
+  fechaLabelCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF065F46' } };
+  fechaLabelCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+  fechaLabelCell.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
+
+  const fechaValorCell = ws.getCell('P2');
+  fechaValorCell.value = fechaEventoDate;
+  fechaValorCell.numFmt = 'yyyy-mm-dd';
+  fechaValorCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF064E3B' } };
+  fechaValorCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFA7F3D0' } };
+  fechaValorCell.alignment = { vertical: 'middle', horizontal: 'center' };
+  fechaValorCell.border = {
+    top: { style: 'thin', color: { argb: 'FF059669' } },
+    left: { style: 'thin', color: { argb: 'FF059669' } },
+    bottom: { style: 'thin', color: { argb: 'FF059669' } },
+    right: { style: 'thin', color: { argb: 'FF059669' } },
+  };
+  ws.getRow(2).height = 24;
 
   const encabezados = [
-    { key: 'nombre1', header: 'Nombre 1 *', width: 16, auto: false },
-    { key: 'nombre2', header: 'Nombre 2', width: 15, auto: false },
-    { key: 'apPaterno', header: 'Apellido Paterno *', width: 18, auto: false },
-    { key: 'apMaterno', header: 'Apellido Materno', width: 18, auto: false },
-    { key: 'fechaNac', header: 'Fecha Nacimiento *', width: 18, auto: false },
-    { key: 'peso', header: 'Peso (Kg) *', width: 12, auto: false },
-    { key: 'genero', header: 'Género *', width: 14, auto: false },
-    { key: 'grado', header: 'Grado *', width: 24, auto: false },
-    { key: 'ci', header: 'C.I. (Opcional)', width: 15, auto: false },
-    { key: 'email', header: 'Correo (Opcional)', width: 23, auto: false },
-    { key: 'edadAuto', header: 'Edad (Auto)', width: 12, auto: true },
-    { key: 'catGrado', header: 'Categoría Grado (Auto)', width: 19, auto: true },
-    { key: 'rangoEdad', header: 'Rango Edad (Auto)', width: 22, auto: true },
-    { key: 'catAuto', header: 'Categoría Automática (WT/FBT)', width: 46, auto: true },
+    { key: 'nombre1', header: 'Nombre 1 *', width: 16, auto: false, mod: false },
+    { key: 'nombre2', header: 'Nombre 2', width: 15, auto: false, mod: false },
+    { key: 'apPaterno', header: 'Apellido Paterno *', width: 18, auto: false, mod: false },
+    { key: 'apMaterno', header: 'Apellido Materno', width: 18, auto: false, mod: false },
+    { key: 'fechaNac', header: 'Fecha Nacimiento *', width: 18, auto: false, mod: false },
+    { key: 'peso', header: 'Peso (Kg)', width: 12, auto: false, mod: false },
+    { key: 'genero', header: 'Género *', width: 14, auto: false, mod: false },
+    { key: 'grado', header: 'Grado *', width: 24, auto: false, mod: false },
+    { key: 'kyorugui', header: 'Kyorugui (SI/NO)', width: 15, auto: false, mod: true },
+    { key: 'poomsae', header: 'Poomsae (SI/NO)', width: 15, auto: false, mod: true },
+    { key: 'ci', header: 'C.I. (Opcional)', width: 15, auto: false, mod: false },
+    { key: 'email', header: 'Correo (Opcional)', width: 23, auto: false, mod: false },
+    { key: 'edadAuto', header: 'Edad al Inicio (Auto)', width: 15, auto: true, mod: false },
+    { key: 'catGrado', header: 'Categoría Grado (Auto)', width: 19, auto: true, mod: false },
+    { key: 'rangoEdad', header: 'Rango Edad (Auto)', width: 22, auto: true, mod: false },
+    { key: 'catAuto', header: 'Categoría Automática (WT/FBT)', width: 54, auto: true, mod: false },
   ];
 
   ws.columns = encabezados.map((col) => ({ key: col.key, width: col.width }));
 
   const headerRow = ws.getRow(3);
-  headerRow.height = 28;
+  headerRow.height = 30;
   encabezados.forEach((col, idx) => {
     const cell = headerRow.getCell(idx + 1);
     cell.value = col.header;
@@ -398,7 +530,7 @@ export async function construirBufferPlantillaExcel(
     cell.fill = {
       type: 'pattern',
       pattern: 'solid',
-      fgColor: { argb: col.auto ? 'FF065F46' : 'FF1E3A8A' },
+      fgColor: { argb: col.auto ? 'FF065F46' : col.mod ? 'FF4338CA' : 'FF1E3A8A' },
     };
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     cell.border = {
@@ -426,15 +558,19 @@ export async function construirBufferPlantillaExcel(
     wsCat.getCell(`B${r}`).value = mapearCategoriaGrado(grado);
   });
 
-  // Tabla D -> Géneros y Fecha del Campeonato (D6)
+  // Tabla D -> Géneros, Fecha de Inicio del Evento (D6 sincronizada con Registro_Atletas!$P$2) y opciones SI/NO
   wsCat.getCell('D1').value = 'Genero';
   wsCat.getCell('D2').value = 'MASCULINO';
   wsCat.getCell('D3').value = 'FEMENINO';
-  wsCat.getCell('D5').value = 'Fecha Evento';
+  wsCat.getCell('D5').value = 'Fecha Inicio Evento';
   wsCat.getCell('D5').font = { bold: true };
-  wsCat.getCell('D6').value = fechaEventoDate;
+  wsCat.getCell('D6').value = { formula: 'Registro_Atletas!$P$2', result: fechaEventoDate };
   wsCat.getCell('D6').numFmt = 'yyyy-mm-dd';
-  wsCat.getColumn('D').width = 16;
+  wsCat.getCell('D8').value = 'SiNo';
+  wsCat.getCell('D8').font = { bold: true };
+  wsCat.getCell('D9').value = 'SI';
+  wsCat.getCell('D10').value = 'NO';
+  wsCat.getColumn('D').width = 20;
 
   // Tablas de divisiones de peso WT ordenadas ascendentemente por minKg (para VLOOKUP aproximado)
   const escribirTablaPeso = (
@@ -491,28 +627,33 @@ export async function construirBufferPlantillaExcel(
     const row = ws.getRow(r);
     row.height = 20;
 
-    // Columna K (11): Edad calculada automáticamente desde Fecha Nacimiento (E) a la Fecha del Evento (Catalogos!$D$6)
-    const formulaEdadAuto = `IF(E${r}="","",IFERROR(YEAR(Catalogos!$D$6)-YEAR(E${r})-IF(DATE(YEAR(Catalogos!$D$6),MONTH(E${r}),DAY(E${r}))>Catalogos!$D$6,1,0),"Fecha inválida"))`;
+    // Columna M (13): Edad calculada automáticamente desde Fecha Nacimiento (E) según la Fecha de Inicio del Evento ($P$2)
+    const formulaEdadAuto = `IF(E${r}="","",IFERROR(IF(DATE(YEAR(E${r}),MONTH(E${r}),DAY(E${r}))>$P$2,"Fecha inválida",YEAR($P$2)-YEAR(E${r})-IF(DATE(YEAR($P$2),MONTH(E${r}),DAY(E${r}))>$P$2,1,0)),"Fecha inválida"))`;
 
-    // Columna L (12): Categoría de Grado automática desde Grado (H)
+    // Columna N (14): Categoría de Grado automática desde Grado (H)
     const formulaCatGrado = `IF(H${r}="","",IFERROR(VLOOKUP(H${r},Catalogos!$A$2:$B$${maxRowGrados},2,FALSE),"Grado no válido"))`;
 
-    // Columna M (13): Rango de Edad automático desde Edad calculada (K)
-    const formulaRangoEdad = `IF(OR(K${r}="",NOT(ISNUMBER(K${r}))),"",IF(K${r}<6,"Menor de 6 años (Exhibición)",IF(K${r}<=7,"Pre-infantiles A (6-7)",IF(K${r}<=9,"Pre-infantiles B (8-9)",IF(K${r}<=11,"Infantiles (10-11)",IF(K${r}<=14,"Cadetes (12-14)",IF(K${r}<=17,"Juveniles (15-17)",IF(K${r}<=34,"Mayores (18-34)",IF(K${r}<=44,"Master U-45 (35-44)",IF(K${r}<=54,"Master U-55 (45-54)","Master +55 (55+)"))))))))))`;
+    // Columna O (15): Rango de Edad automático desde Edad calculada (M)
+    const formulaRangoEdad = `IF(OR(M${r}="",NOT(ISNUMBER(M${r}))),"",IF(M${r}<6,"Menor de 6 años (Exhibición)",IF(M${r}<=7,"Pre-infantiles A (6-7)",IF(M${r}<=9,"Pre-infantiles B (8-9)",IF(M${r}<=11,"Infantiles (10-11)",IF(M${r}<=14,"Cadetes (12-14)",IF(M${r}<=17,"Juveniles (15-17)",IF(M${r}<=34,"Mayores (18-34)",IF(M${r}<=44,"Master U-45 (35-44)",IF(M${r}<=54,"Master U-55 (45-54)","Master +55 (55+)"))))))))))`;
 
-    // Columna N (14): Categoría Automática completa WT/FBT desde Edad (K), Peso (F), Género (G), Grado (H)
+    // Columna P (16): Categoría Automática completa WT/FBT para Kyorugui (I), Poomsae (J) o Ambas
     const formulaPesoLookup =
-      `IF(K${r}<=11,VLOOKUP(F${r},Catalogos!$F$2:$G$${maxRowInfantil},2,TRUE),` +
-      `IF(K${r}<=14,IF(G${r}="FEMENINO",VLOOKUP(F${r},Catalogos!$L$2:$M$${maxRowCadF},2,TRUE),VLOOKUP(F${r},Catalogos!$I$2:$J$${maxRowCadM},2,TRUE)),` +
-      `IF(K${r}<=17,IF(G${r}="FEMENINO",VLOOKUP(F${r},Catalogos!$R$2:$S$${maxRowJuvF},2,TRUE),VLOOKUP(F${r},Catalogos!$O$2:$P$${maxRowJuvM},2,TRUE)),` +
+      `IF(M${r}<=11,VLOOKUP(F${r},Catalogos!$F$2:$G$${maxRowInfantil},2,TRUE),` +
+      `IF(M${r}<=14,IF(G${r}="FEMENINO",VLOOKUP(F${r},Catalogos!$L$2:$M$${maxRowCadF},2,TRUE),VLOOKUP(F${r},Catalogos!$I$2:$J$${maxRowCadM},2,TRUE)),` +
+      `IF(M${r}<=17,IF(G${r}="FEMENINO",VLOOKUP(F${r},Catalogos!$R$2:$S$${maxRowJuvF},2,TRUE),VLOOKUP(F${r},Catalogos!$O$2:$P$${maxRowJuvM},2,TRUE)),` +
       `IF(G${r}="FEMENINO",VLOOKUP(F${r},Catalogos!$X$2:$Y$${maxRowMayF},2,TRUE),VLOOKUP(F${r},Catalogos!$U$2:$V$${maxRowMayM},2,TRUE)))))`;
 
-    const formulaCategoriaAuto = `IF(OR(E${r}="",F${r}="",G${r}="",H${r}="",NOT(ISNUMBER(K${r}))),"",IF(K${r}<6,"Exhibición (<6 años)",IFERROR(M${r}&" | "&G${r}&" | "&L${r}&" | "&${formulaPesoLookup},"Verifique datos")))`;
+    const esKyo = `OR(UPPER(TRIM(I${r}))="SI",UPPER(TRIM(I${r}))="SÍ",UPPER(TRIM(I${r}))="X",AND(I${r}="",J${r}=""))`;
+    const esPoom = `OR(UPPER(TRIM(J${r}))="SI",UPPER(TRIM(J${r}))="SÍ",UPPER(TRIM(J${r}))="X")`;
+    const txtKyo = `IF(F${r}="","Kyorugui (falta peso)","Kyorugui: "&O${r}&" | "&G${r}&" | "&N${r}&" | "&${formulaPesoLookup})`;
+    const txtPoom = `"Poomsae: "&O${r}&" | "&G${r}&" | "&N${r}`;
 
-    row.getCell(11).value = { formula: formulaEdadAuto };
-    row.getCell(12).value = { formula: formulaCatGrado };
-    row.getCell(13).value = { formula: formulaRangoEdad };
-    row.getCell(14).value = { formula: formulaCategoriaAuto };
+    const formulaCategoriaAuto = `IF(OR(E${r}="",G${r}="",H${r}="",NOT(ISNUMBER(M${r}))),"",IF(M${r}<6,"Exhibición (<6 años)",IFERROR(IF(AND(${esKyo},${esPoom}),${txtKyo}&" + "&${txtPoom},IF(${esPoom},${txtPoom},IF(${esKyo},${txtKyo},"Seleccione Kyorugui o Poomsae"))),"Verifique datos")))`;
+
+    row.getCell(13).value = { formula: formulaEdadAuto };
+    row.getCell(14).value = { formula: formulaCatGrado };
+    row.getCell(15).value = { formula: formulaRangoEdad };
+    row.getCell(16).value = { formula: formulaCategoriaAuto };
 
     // Validación de datos por celda
     row.getCell(5).dataValidation = {
@@ -534,7 +675,7 @@ export async function construirBufferPlantillaExcel(
       showErrorMessage: true,
       errorStyle: 'warning',
       errorTitle: 'Peso en kilogramos',
-      error: 'Ingrese el peso en kilogramos entre 10 y 200 (ejemplo: 51.5).',
+      error: 'Ingrese el peso en kilogramos entre 10 y 200 (obligatorio para Kyorugui; opcional si solo compite en Poomsae).',
     };
 
     row.getCell(7).dataValidation = {
@@ -557,16 +698,37 @@ export async function construirBufferPlantillaExcel(
       error: 'Seleccione un grado oficial de la lista desplegable.',
     };
 
+    row.getCell(9).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['Catalogos!$D$9:$D$10'],
+      showErrorMessage: true,
+      errorStyle: 'warning',
+      errorTitle: 'Modalidad Kyorugui',
+      error: 'Seleccione SI o NO (también se acepta X para marcar rápido).',
+    };
+
+    row.getCell(10).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['Catalogos!$D$9:$D$10'],
+      showErrorMessage: true,
+      errorStyle: 'warning',
+      errorTitle: 'Modalidad Poomsae',
+      error: 'Seleccione SI o NO (también se acepta X para marcar rápido).',
+    };
+
     // Formato visual de celdas
     const esPar = r % 2 === 0;
-    for (let c = 1; c <= 14; c++) {
+    for (let c = 1; c <= 16; c++) {
       const cell = row.getCell(c);
-      const esAuto = c >= 11;
+      const esAuto = c >= 13;
+      const esMod = c === 9 || c === 10;
       cell.font = {
         name: 'Calibri',
         size: 10,
-        bold: c === 11 || c === 12 || c === 14,
-        color: { argb: esAuto ? 'FF065F46' : 'FF0F172A' },
+        bold: esMod || c === 13 || c === 14 || c === 16,
+        color: { argb: esAuto ? 'FF065F46' : esMod ? 'FF312E81' : 'FF0F172A' },
       };
       cell.fill = {
         type: 'pattern',
@@ -576,9 +738,13 @@ export async function construirBufferPlantillaExcel(
             ? esPar
               ? 'FFECFDF5'
               : 'FFD1FAE5'
-            : esPar
-              ? 'FFFFFFFF'
-              : 'FFF8FAFC',
+            : esMod
+              ? esPar
+                ? 'FFEEF2FF'
+                : 'FFE0E7FF'
+              : esPar
+                ? 'FFFFFFFF'
+                : 'FFF8FAFC',
         },
       };
       cell.border = {
@@ -593,10 +759,10 @@ export async function construirBufferPlantillaExcel(
       } else if (c === 6) {
         cell.numFmt = '0.0';
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      } else if (c === 11) {
+      } else if (c === 13) {
         cell.numFmt = '0';
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      } else if (c === 7 || c === 12) {
+      } else if (c === 7 || c === 9 || c === 10 || c === 14) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
       } else {
         cell.alignment = { vertical: 'middle', horizontal: 'left' };
@@ -609,17 +775,20 @@ export async function construirBufferPlantillaExcel(
   // =========================================================================
   const wsGuia = workbook.addWorksheet('Instrucciones');
   wsGuia.getColumn('A').width = 24;
-  wsGuia.getColumn('B').width = 18;
-  wsGuia.getColumn('C').width = 20;
-  wsGuia.getColumn('D').width = 20;
-  wsGuia.getColumn('E').width = 18;
+  wsGuia.getColumn('B').width = 16;
+  wsGuia.getColumn('C').width = 18;
+  wsGuia.getColumn('D').width = 18;
+  wsGuia.getColumn('E').width = 17;
   wsGuia.getColumn('F').width = 12;
   wsGuia.getColumn('G').width = 14;
-  wsGuia.getColumn('H').width = 22;
+  wsGuia.getColumn('H').width = 20;
+  wsGuia.getColumn('I').width = 14;
+  wsGuia.getColumn('J').width = 14;
+  wsGuia.getColumn('K').width = 15;
 
-  wsGuia.mergeCells('A1:H1');
+  wsGuia.mergeCells('A1:K1');
   const guiaTitle = wsGuia.getCell('A1');
-  guiaTitle.value = 'GUÍA DE USO — CARGA MASIVA DE ATLETAS (MÓDULO DE INSTRUCTOR)';
+  guiaTitle.value = 'GUÍA DE USO — CARGA MASIVA DE ATLETAS (KYORUGUI, POOMSAE O AMBAS)';
   guiaTitle.font = { size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
   guiaTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
   guiaTitle.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -627,26 +796,26 @@ export async function construirBufferPlantillaExcel(
 
   const pasos = [
     ['1. Hoja de llenado', 'Vaya a la pestaña "Registro_Atletas" y comience a llenar desde la fila 4.'],
-    ['2. Campos obligatorios (*)', 'Nombre 1, Apellido Paterno, Fecha de Nacimiento, Peso (Kg), Género y Grado. Nombre 2, Apellido Materno, C.I. y Correo son opcionales.'],
-    ['3. Cálculo de Edad', `Ingrese la Fecha de Nacimiento (ej. 2013-05-14 o 14/05/2013). La Edad (col. K) se calcula automáticamente respecto a la fecha del campeonato (${fechaEvento}).`],
-    ['4. Selección de Grado', 'Haga clic en la celda de la columna "Grado *" y seleccione el cinturón desde la lista desplegable oficial.'],
-    ['5. Categoría Automática', 'No modifique las columnas verdes (K, L, M y N): calculan Edad y Categoría WT/FBT automáticamente. Al subir el archivo al sistema, también se autoselecciona la categoría.'],
-    ['6. Subir al sistema', 'Guarde este archivo (.xlsx) y súbalo en el Módulo de Entrenadores -> "Carga Masiva de Atletas por Excel".'],
+    ['2. Campos obligatorios (*)', 'Nombre 1, Apellido Paterno, Fecha de Nacimiento, Género y Grado. El Peso (Kg) es obligatorio para Kyorugui y opcional si solo compite en Poomsae.'],
+    ['3. Modalidades (I y J)', 'Marque SI (o X) en "Kyorugui (SI/NO)" y/o "Poomsae (SI/NO)". Puede marcar SI en ambas columnas para inscribir al atleta en Kyorugui y Poomsae a la vez. Si deja ambas vacías, se asigna Kyorugui por defecto.'],
+    ['4. Cálculo de Edad', `Ingrese la Fecha de Nacimiento (ej. 2013-05-14 o 14/05/2013). La Edad (col. M) se calcula automáticamente según la Fecha de Inicio del Evento (${fechaEvento}, celda P2 de "Registro_Atletas").`],
+    ['5. Categoría Automática', 'No modifique la celda P2 ni las columnas verdes (M, N, O y P): calculan la Edad al inicio del evento y la Categoría WT/FBT automáticamente para Kyorugui, Poomsae o ambas.'],
+    ['6. Subir al sistema', 'Guarde este archivo (.xlsx) y súbalo en el Módulo de Entrenadores -> "Carga Masiva de Atletas por Excel". En la vista previa también podrá marcar/desmarcar Kyorugui y Poomsae con casillas.'],
   ];
 
   pasos.forEach(([paso, desc], idx) => {
     const r = idx + 3;
     wsGuia.getCell(`A${r}`).value = paso;
     wsGuia.getCell(`A${r}`).font = { bold: true, color: { argb: 'FF0F172A' } };
-    wsGuia.mergeCells(`B${r}:H${r}`);
+    wsGuia.mergeCells(`B${r}:K${r}`);
     wsGuia.getCell(`B${r}`).value = desc;
     wsGuia.getCell(`B${r}`).alignment = { wrapText: true };
-    wsGuia.getRow(r).height = 22;
+    wsGuia.getRow(r).height = 28;
   });
 
-  wsGuia.mergeCells('A11:H11');
+  wsGuia.mergeCells('A11:K11');
   const ejTitle = wsGuia.getCell('A11');
-  ejTitle.value = 'EJEMPLO DE LLENADO CORRECTO (NO SE IMPORTA DESDE ESTA HOJA)';
+  ejTitle.value = `EJEMPLO DE LLENADO CORRECTO — EDAD AL INICIO (${fechaEvento}) (NO SE IMPORTA DESDE ESTA HOJA)`;
   ejTitle.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   ejTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } };
   ejTitle.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -661,6 +830,9 @@ export async function construirBufferPlantillaExcel(
     'Peso (Kg)',
     'Género',
     'Grado',
+    'Kyorugui',
+    'Poomsae',
+    'Edad al Inicio',
   ];
   ejHeaders.forEach((h, i) => {
     const c = wsGuia.getRow(12).getCell(i + 1);
@@ -670,12 +842,13 @@ export async function construirBufferPlantillaExcel(
   });
 
   const ejemplos = [
-    ['Mateo', 'Alejandro', 'Vargas', 'Luna', '2013-05-14', 51.5, 'MASCULINO', 'Azul'],
-    ['Luciana', '', 'Siles', 'Benitez', '2010-03-12', 51.2, 'FEMENINO', 'Rojo'],
-    ['Hibraym', 'Daniel', 'Orellana', 'Bravo', '2002-04-10', 57.5, 'MASCULINO', 'Negro 2do Dan'],
+    ['Mateo', 'Alejandro', 'Vargas', 'Luna', '2013-05-14', 51.5, 'MASCULINO', 'Azul', 'SI', 'NO'],
+    ['Luciana', '', 'Siles', 'Benitez', '2010-03-12', '', 'FEMENINO', 'Rojo', 'NO', 'SI'],
+    ['Hibraym', 'Daniel', 'Orellana', 'Bravo', '2002-04-10', 57.5, 'MASCULINO', 'Negro 2do Dan', 'SI', 'SI'],
   ];
   ejemplos.forEach((ej, idx) => {
-    ej.forEach((val, colIdx) => {
+    const edadEjemplo = calcularEdadAlEvento(String(ej[4]), fechaEvento);
+    [...ej, `${edadEjemplo} años`].forEach((val, colIdx) => {
       wsGuia.getRow(13 + idx).getCell(colIdx + 1).value = val;
     });
   });
@@ -688,7 +861,7 @@ export async function construirBufferPlantillaExcel(
     const r = 19 + idx;
     wsGuia.getCell(`A${r}`).value = cat;
     wsGuia.getCell(`A${r}`).font = { bold: true };
-    wsGuia.mergeCells(`B${r}:H${r}`);
+    wsGuia.mergeCells(`B${r}:K${r}`);
     wsGuia.getCell(`B${r}`).value = grados.join(', ');
   });
 
@@ -742,6 +915,8 @@ type CampoMapeado =
   | 'peso'
   | 'genero'
   | 'grado'
+  | 'kyorugui'
+  | 'poomsae'
   | 'ci'
   | 'email'
   | 'modalidad';
@@ -829,6 +1004,12 @@ function identificarColumna(encabezado: string): CampoMapeado | null {
   if (h.includes('correo') || h.includes('email') || h.includes('mail')) {
     return 'email';
   }
+  if (h.includes('kyorugui') || h.includes('combate') || h.includes('lucha')) {
+    return 'kyorugui';
+  }
+  if (h.includes('poomsae') || h.includes('pumse') || h.includes('formas') || h === 'forma') {
+    return 'poomsae';
+  }
   if (h.includes('modalidad')) {
     return 'modalidad';
   }
@@ -889,7 +1070,7 @@ export async function parsearArchivoExcelAtletas(
     }
 
     const matriz: string[][] = [];
-    const maxCols = Math.max(hoja.columnCount, 14);
+    const maxCols = Math.max(hoja.columnCount, 16);
     hoja.eachRow({ includeEmpty: true }, (row, rowNumber) => {
       const valores: string[] = [];
       for (let c = 1; c <= maxCols; c++) {
@@ -968,9 +1149,11 @@ function parsearMatrizFilas(
     const gradoRaw = getVal(fila, 'grado');
     const ci = getVal(fila, 'ci');
     const email = getVal(fila, 'email');
+    const kyoruguiRaw = getVal(fila, 'kyorugui');
+    const poomsaeRaw = getVal(fila, 'poomsae');
     const modalidadRaw = getVal(fila, 'modalidad');
 
-    // Ignorar filas completamente vacías (las celdas con fórmulas en K-N no cuentan como entrada si las columnas de datos están vacías)
+    // Ignorar filas completamente vacías (las celdas con fórmulas en M-P no cuentan como entrada si las columnas de datos están vacías)
     const tieneAlgunDato = [
       primerNombre,
       segundoNombre,
@@ -999,7 +1182,11 @@ function parsearMatrizFilas(
 
     const { genero, inferido } = parsearGenero(generoRaw);
     const pesoKg = parsearNumero(pesoRaw);
-    const modalidad = parsearModalidad(modalidadRaw);
+    const { incluyeKyorugui, incluyePoomsae } = parsearModalidadesDesdeFila(
+      kyoruguiRaw,
+      poomsaeRaw,
+      modalidadRaw
+    );
 
     const evaluada = validarYClasificarFila(
       {
@@ -1017,7 +1204,8 @@ function parsearMatrizFilas(
         gradoOriginal: gradoRaw,
         ci,
         email,
-        modalidad,
+        incluyeKyorugui,
+        incluyePoomsae,
         seleccionado: true,
       },
       fechaEvento,

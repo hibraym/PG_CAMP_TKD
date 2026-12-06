@@ -11,7 +11,7 @@ export const HorariosReportView: React.FC = () => {
   const [filtroEstado, setFiltroEstado] = useState<string>('TODOS');
 
   const puedeIniciarCombate =
-    usuarioActual.rol === 'PRESIDENTE' || usuarioActual.rol === 'ASISTENTE_TECNICO_JUEZ';
+    usuarioActual.rol === 'ADMINISTRADOR' || usuarioActual.rol === 'ASISTENTE_TECNICO_JUEZ';
 
   const tatamis = Array.from({ length: campeonato.numeroTatamis || 3 }, (_, i) => i + 1);
 

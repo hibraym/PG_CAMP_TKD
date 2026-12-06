@@ -378,7 +378,7 @@ export const LoginScreen: React.FC = () => {
                 <div className="p-2.5 bg-slate-950/80 border border-slate-800/80 rounded-xl text-[11px] text-slate-400 flex items-start space-x-2">
                   <ShieldCheck className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <span>
-                    El registro de usuarios, roles y dojangs es administrado exclusivamente por la Presidencia ADTKDLP.
+                    El registro de usuarios, roles y dojangs es administrado exclusivamente por el Administrador.
                   </span>
                 </div>
               </div>
@@ -395,7 +395,7 @@ export const LoginScreen: React.FC = () => {
                 </div>
 
                 <div className="space-y-2">
-                  {/* Administrador General (Hibraym Orellana) */}
+                  {/* Administrador (Hibraym Orellana) */}
                   <button
                     type="button"
                     onClick={() => handleIngresoRapido('hibraym.udabol@gmail.com')}
@@ -407,7 +407,7 @@ export const LoginScreen: React.FC = () => {
                       </div>
                       <div>
                         <strong className="text-white text-xs block group-hover:text-amber-400 transition">
-                          Hibraym Orellana (Administrador General)
+                          Hibraym Orellana (Administrador)
                         </strong>
                         <span className="text-slate-400 text-[11px] block">hibraym.udabol@gmail.com • Control Total</span>
                       </div>
@@ -415,7 +415,7 @@ export const LoginScreen: React.FC = () => {
                     <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
                   </button>
 
-                  {/* Presidente Institucional */}
+                  {/* Administrador Institucional */}
                   <button
                     type="button"
                     onClick={() => handleIngresoRapido('presidente@tkdlapaz.bo')}
@@ -429,7 +429,7 @@ export const LoginScreen: React.FC = () => {
                         <strong className="text-white text-xs block group-hover:text-amber-400 transition">
                           Dra. Ana Evelin Hernández
                         </strong>
-                        <span className="text-slate-400 text-[11px] block">Presidente ADTKDLP • Gestión y Llaves</span>
+                        <span className="text-slate-400 text-[11px] block">Administrador • Gestión y Llaves</span>
                       </div>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />

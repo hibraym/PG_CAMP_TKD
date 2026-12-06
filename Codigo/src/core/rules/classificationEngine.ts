@@ -35,11 +35,11 @@ export interface ResultadoClasificacion {
 }
 
 /**
- * Estima una fecha de nacimiento YYYY-MM-DD consistente con una edad dada respecto a la fecha del evento
+ * Estima una fecha de nacimiento YYYY-MM-DD consistente con una edad dada respecto a la fecha de inicio del evento
  */
 export function estimarFechaNacimientoPorEdad(edad: number, fechaEvento: string): string {
-  const evento = new Date(fechaEvento);
-  const anioBase = Number.isNaN(evento.getTime()) ? new Date().getFullYear() : evento.getFullYear();
+  const evento = parsearFechaLocal(fechaEvento);
+  const anioBase = evento ? evento.anio : new Date().getFullYear();
   const anioNac = Math.max(1920, anioBase - Math.round(edad));
   return `${anioNac}-01-01`;
 }
@@ -370,7 +370,9 @@ export function clasificarCompetidor(params: ParametrosClasificacion): Resultado
   const infoEdad = obtenerRangoEdad(edad);
   const catGrado = mapearCategoriaGrado(params.gradoCinturon);
 
-  if (edad < 6) {
+  if (edad < 0) {
+    observaciones.push('La fecha de nacimiento no puede ser posterior a la fecha de inicio del evento');
+  } else if (edad < 6) {
     observaciones.push('El atleta tiene menos de 6 años; solo aplica para categoría exhibición');
   }
 
@@ -600,4 +602,102 @@ export function evaluarPesoEnRangoInicial(
     diferenciaKg: 0,
     rango,
   };
+}
+
+/**
+ * Construye el catálogo oficial completo de categorías WT / FBT / ADTKDLP (Kyorugui + Poomsae)
+ * directamente desde el motor de reglas (sin almacenamiento en Firestore).
+ */
+export function construirCatalogoOficialWT(campeonatoId: string): CategoriaCompetencia[] {
+  const resultado: CategoriaCompetencia[] = [];
+  const agregados = new Set<string>();
+
+  const agregarSiNuevo = (cat: CategoriaCompetencia) => {
+    if (!agregados.has(cat.id)) {
+      agregados.add(cat.id);
+      resultado.push(cat);
+    }
+  };
+
+  // 1. Divisiones oficiales WT de Kyorugui por rango de edad y género
+  const combinacionesKyorugui: {
+    rango: RangoEdad;
+    genero: Genero;
+    grado: CategoriaGrado;
+    etiquetaEdad: string;
+  }[] = [
+    { rango: 'PRE_INFANTIL_A', genero: 'MASCULINO', grado: 'FOMENTO', etiquetaEdad: 'Pre-infantil A Masculino' },
+    { rango: 'PRE_INFANTIL_A', genero: 'FEMENINO', grado: 'FOMENTO', etiquetaEdad: 'Pre-infantil A Femenino' },
+    { rango: 'PRE_INFANTIL_B', genero: 'MASCULINO', grado: 'FOMENTO', etiquetaEdad: 'Pre-infantil B Masculino' },
+    { rango: 'PRE_INFANTIL_B', genero: 'FEMENINO', grado: 'FOMENTO', etiquetaEdad: 'Pre-infantil B Femenino' },
+    { rango: 'INFANTIL', genero: 'MASCULINO', grado: 'INICIAL', etiquetaEdad: 'Infantil Masculino' },
+    { rango: 'INFANTIL', genero: 'FEMENINO', grado: 'INICIAL', etiquetaEdad: 'Infantil Femenino' },
+    { rango: 'CADETE', genero: 'MASCULINO', grado: 'INTERMEDIO', etiquetaEdad: 'Cadete Masculino' },
+    { rango: 'CADETE', genero: 'FEMENINO', grado: 'INTERMEDIO', etiquetaEdad: 'Cadete Femenino' },
+    { rango: 'JUVENIL', genero: 'MASCULINO', grado: 'INTERMEDIO', etiquetaEdad: 'Juvenil Masculino' },
+    { rango: 'JUVENIL', genero: 'FEMENINO', grado: 'INTERMEDIO', etiquetaEdad: 'Juvenil Femenino' },
+    { rango: 'MAYOR', genero: 'MASCULINO', grado: 'AVANZADO', etiquetaEdad: 'Mayor Masculino' },
+    { rango: 'MAYOR', genero: 'FEMENINO', grado: 'AVANZADO', etiquetaEdad: 'Mayor Femenino' },
+    { rango: 'MASTER_U45', genero: 'MASCULINO', grado: 'AVANZADO', etiquetaEdad: 'Master U-45 Masculino' },
+    { rango: 'MASTER_U45', genero: 'FEMENINO', grado: 'AVANZADO', etiquetaEdad: 'Master U-45 Femenino' },
+    { rango: 'MASTER_U55', genero: 'MASCULINO', grado: 'AVANZADO', etiquetaEdad: 'Master U-55 Masculino' },
+    { rango: 'MASTER_U55', genero: 'FEMENINO', grado: 'AVANZADO', etiquetaEdad: 'Master U-55 Femenino' },
+    { rango: 'MASTER_PLUS55', genero: 'MASCULINO', grado: 'AVANZADO', etiquetaEdad: 'Master +55 Masculino' },
+    { rango: 'MASTER_PLUS55', genero: 'FEMENINO', grado: 'AVANZADO', etiquetaEdad: 'Master +55 Femenino' },
+  ];
+
+  for (const combo of combinacionesKyorugui) {
+    const divisiones = obtenerDivisionesPeso(combo.rango, combo.genero);
+    const sufijoGen = combo.genero === 'MASCULINO' ? 'M' : 'F';
+
+    for (const div of divisiones) {
+      const id = `${combo.rango}_${div.nombre}_${sufijoGen}`;
+      agregarSiNuevo({
+        id,
+        campeonatoId,
+        modalidad: 'KYORUGUI',
+        genero: combo.genero,
+        rangoEdad: combo.rango,
+        categoriaGrado: combo.grado,
+        nombreDivisionPeso: div.nombre,
+        pesoMinKg: div.minKg,
+        pesoMaxKg: div.maxKg,
+        descripcion: `${combo.etiquetaEdad} ${div.etiqueta} • ${combo.grado}`,
+        activa: true,
+      });
+    }
+  }
+
+  // 2. Categorías oficiales de Poomsae por rango de edad y género
+  const poomsaeRangos: { rango: RangoEdad; texto: string; grado: CategoriaGrado }[] = [
+    { rango: 'PRE_INFANTIL_A', texto: 'Pre-infantil A', grado: 'FOMENTO' },
+    { rango: 'PRE_INFANTIL_B', texto: 'Pre-infantil B', grado: 'FOMENTO' },
+    { rango: 'INFANTIL', texto: 'Infantil', grado: 'INICIAL' },
+    { rango: 'CADETE', texto: 'Cadete', grado: 'INTERMEDIO' },
+    { rango: 'JUVENIL', texto: 'Juvenil', grado: 'INTERMEDIO' },
+    { rango: 'MAYOR', texto: 'Mayor', grado: 'AVANZADO' },
+    { rango: 'MASTER_U45', texto: 'Master U-45', grado: 'AVANZADO' },
+    { rango: 'MASTER_U55', texto: 'Master U-55', grado: 'AVANZADO' },
+    { rango: 'MASTER_PLUS55', texto: 'Master +55', grado: 'AVANZADO' },
+  ];
+
+  for (const p of poomsaeRangos) {
+    for (const gen of ['MASCULINO', 'FEMENINO'] as Genero[]) {
+      const sufijoGen = gen === 'MASCULINO' ? 'M' : 'F';
+      const id = `POOMSAE_${p.rango}_${sufijoGen}`;
+      agregarSiNuevo({
+        id,
+        campeonatoId,
+        modalidad: 'POOMSAE',
+        genero: gen,
+        rangoEdad: p.rango,
+        categoriaGrado: p.grado,
+        nombreDivisionPeso: 'LIBRE',
+        descripcion: `Poomsae Individual ${p.texto} ${gen === 'MASCULINO' ? 'Masculino' : 'Femenino'} • ${p.grado}`,
+        activa: true,
+      });
+    }
+  }
+
+  return resultado;
 }

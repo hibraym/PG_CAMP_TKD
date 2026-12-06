@@ -33,13 +33,13 @@ export default function HomePage() {
   const getMensajeRestriccion = (vista: string): string | undefined => {
     switch (vista) {
       case 'judge':
-        return 'Solo el Asistente Técnico / Juez de Mesa y el Presidente pueden acceder a la mesa de control de resultados.';
+        return 'Solo el Asistente Técnico / Juez de Mesa y el Administrador pueden acceder a la mesa de control de resultados.';
       case 'inspection':
-        return 'Solo el Asistente Técnico de Inspección/Pesaje y el Presidente pueden registrar pesajes y equipamiento.';
+        return 'Solo el Asistente Técnico de Inspección/Pesaje y el Administrador pueden registrar pesajes y equipamiento.';
       case 'coach':
-        return 'Solo los Instructores de club autorizados y el Presidente pueden gestionar inscripciones.';
+        return 'Solo los Instructores de club autorizados y el Administrador pueden gestionar inscripciones.';
       case 'admin':
-        return 'Solo el Administrador / Presidente de la ADTKDLP puede gestionar clubes, usuarios y roles.';
+        return 'Solo el Administrador puede gestionar clubes, usuarios y roles.';
       default:
         return undefined;
     }

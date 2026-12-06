@@ -2,11 +2,11 @@
 
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { Club } from '@/types';
+import { Club, Usuario } from '@/types';
+import { componerNombreUsuario, separarNombreUsuario } from '@/lib/usuarioNombre';
 import {
   Building2,
   Mail,
-  Phone,
   MapPin,
   CheckCircle2,
   AlertCircle,
@@ -16,12 +16,21 @@ import {
   Trash2,
   Save,
   X,
+  UserCheck,
+  Users,
 } from 'lucide-react';
+
+function obtenerNombreLimpioEntrenador(u: Usuario): string {
+  const compuesto = componerNombreUsuario(separarNombreUsuario(u));
+  if (compuesto) return compuesto;
+  return u.nombreVisible.replace(/\s*\([^)]*\)\s*/g, '').trim() || u.nombreVisible;
+}
 
 export const ClubsView: React.FC = () => {
   const {
     clubes,
     municipios,
+    usuarios,
     competidores,
     agregarClub,
     editarClub,
@@ -34,19 +43,52 @@ export const ClubsView: React.FC = () => {
   const [municipioClub, setMunicipioClub] = useState(
     municipios[0]?.municipio || 'Nuestra Señora de La Paz'
   );
-  const [entrenadorNombre, setEntrenadorNombre] = useState('');
-  const [entrenadorEmail, setEntrenadorEmail] = useState('');
-  const [telefonoClub, setTelefonoClub] = useState('');
+  const [entrenadorUsuarioId, setEntrenadorUsuarioId] = useState<string>('');
   const [busqueda, setBusqueda] = useState('');
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
+  // Listado de entrenadores registrados como usuarios (rol INSTRUCTOR)
+  const entrenadoresRegistrados = usuarios
+    .filter((u) => u.rol === 'INSTRUCTOR')
+    .map((u) => {
+      const relacionadoAlClubEditado = Boolean(
+        editandoClubId &&
+          (u.clubId === editandoClubId ||
+            clubes.some(
+              (c) =>
+                c.id === editandoClubId &&
+                c.email !== '' &&
+                c.email.toLowerCase() === u.correo.toLowerCase()
+            ))
+      );
+      const clubAsignado = clubes.find(
+        (c) =>
+          c.id !== editandoClubId &&
+          (c.id === u.clubId || (c.email !== '' && c.email.toLowerCase() === u.correo.toLowerCase()))
+      );
+      return {
+        usuario: u,
+        nombreLimpio: obtenerNombreLimpioEntrenador(u),
+        clubAsignado,
+        relacionadoAlClubEditado,
+        disponible: !clubAsignado && u.activo,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.relacionadoAlClubEditado) - Number(a.relacionadoAlClubEditado) ||
+        Number(b.disponible) - Number(a.disponible)
+    );
+
+  const entrenadorSeleccionado = entrenadoresRegistrados.find(
+    (e) => e.usuario.id === entrenadorUsuarioId
+  );
 
   const cancelarEdicion = () => {
     setEditandoClubId(null);
     setNombreClub('');
     setMunicipioClub(municipios[0]?.municipio || 'Nuestra Señora de La Paz');
-    setEntrenadorNombre('');
-    setEntrenadorEmail('');
-    setTelefonoClub('');
+    setEntrenadorUsuarioId('');
   };
 
   const iniciarEdicion = (club: Club) => {
@@ -54,30 +96,37 @@ export const ClubsView: React.FC = () => {
     setEditandoClubId(club.id);
     setNombreClub(club.nombre);
     setMunicipioClub(club.municipioId);
-    setEntrenadorNombre(club.entrenadorNombre);
-    setEntrenadorEmail(club.email);
-    setTelefonoClub(club.telefonoContacto === 'S/N' ? '' : club.telefonoContacto);
+    const usuarioVinculado = usuarios.find(
+      (u) =>
+        u.rol === 'INSTRUCTOR' &&
+        (u.clubId === club.id || (club.email !== '' && u.correo.toLowerCase() === club.email.toLowerCase()))
+    );
+    setEntrenadorUsuarioId(usuarioVinculado?.id || '');
   };
 
   const handleSubmitClub = (e: React.FormEvent) => {
     e.preventDefault();
     setMensaje(null);
 
-    if (!nombreClub.trim() || !entrenadorNombre.trim() || !entrenadorEmail.trim()) {
+    if (!nombreClub.trim()) {
       setMensaje({
         tipo: 'error',
-        texto: 'Por favor complete todos los datos obligatorios del club y su entrenador.',
+        texto: 'Por favor ingrese el nombre del club.',
       });
       return;
     }
+
+    const nombreEntrenadorFinal = entrenadorSeleccionado?.nombreLimpio || '';
+    const emailEntrenadorFinal = entrenadorSeleccionado?.usuario.correo || '';
 
     if (editandoClubId) {
       const res = editarClub(editandoClubId, {
         nombre: nombreClub,
         municipioId: municipioClub,
-        entrenadorNombre,
-        email: entrenadorEmail,
-        telefonoContacto: telefonoClub || 'S/N',
+        entrenadorNombre: nombreEntrenadorFinal,
+        email: emailEntrenadorFinal,
+        telefonoContacto: 'S/N',
+        entrenadorUsuarioId: entrenadorUsuarioId || undefined,
       });
       setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
       if (res.exito) {
@@ -89,17 +138,16 @@ export const ClubsView: React.FC = () => {
     const res = agregarClub({
       nombre: nombreClub,
       municipioId: municipioClub,
-      entrenadorNombre,
-      email: entrenadorEmail,
-      telefonoContacto: telefonoClub || 'S/N',
+      entrenadorNombre: nombreEntrenadorFinal,
+      email: emailEntrenadorFinal,
+      telefonoContacto: 'S/N',
+      entrenadorUsuarioId: entrenadorUsuarioId || undefined,
     });
 
     setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
     if (res.exito) {
       setNombreClub('');
-      setEntrenadorNombre('');
-      setEntrenadorEmail('');
-      setTelefonoClub('');
+      setEntrenadorUsuarioId('');
     }
   };
 
@@ -237,57 +285,53 @@ export const ClubsView: React.FC = () => {
               >
                 {municipiosOpciones.map((m) => (
                   <option key={m.id} value={m.municipio}>
-                    {m.municipio}
+                    {m.siglas ? `${m.municipio} (${m.siglas})` : m.municipio}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">
-                Nombre Completo del Entrenador / Sabonim:
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+              <label className="block text-slate-300 font-semibold flex items-center space-x-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Entrenador del Club (Usuarios tipo Entrenador):</span>
               </label>
-              <input
-                type="text"
-                required
-                value={entrenadorNombre}
-                onChange={(e) => setEntrenadorNombre(e.target.value)}
-                placeholder="Ej. Sabonim Ramiro Mendoza"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">
-                Correo Electrónico del Entrenador (Google):
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="email"
-                  required
-                  value={entrenadorEmail}
-                  onChange={(e) => setEntrenadorEmail(e.target.value)}
-                  placeholder="entrenador@gmail.com"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">
-                Teléfono / WhatsApp de Contacto:
-              </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="text"
-                  value={telefonoClub}
-                  onChange={(e) => setTelefonoClub(e.target.value)}
-                  placeholder="Ej. +591 71512345"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono"
-                />
-              </div>
+              <select
+                value={entrenadorUsuarioId}
+                onChange={(e) => setEntrenadorUsuarioId(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-500 font-medium"
+              >
+                <option value="">
+                  — Seleccionar usuario tipo Entrenador (opcional) —
+                </option>
+                {entrenadoresRegistrados.map(({ usuario, nombreLimpio, clubAsignado, relacionadoAlClubEditado }) => (
+                  <option
+                    key={usuario.id}
+                    value={usuario.id}
+                    disabled={Boolean(clubAsignado) || !usuario.activo}
+                  >
+                    {nombreLimpio} — {usuario.correo}
+                    {relacionadoAlClubEditado
+                      ? ' (Vinculado a este club)'
+                      : clubAsignado
+                        ? ` (Asignado a: ${clubAsignado.nombre})`
+                        : !usuario.activo
+                          ? ' (Inactivo)'
+                          : ' (Disponible)'}
+                  </option>
+                ))}
+              </select>
+              {entrenadorSeleccionado ? (
+                <div className="text-[10px] text-cyan-300 bg-cyan-950/40 border border-cyan-800/50 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                  <span>
+                    <strong>{entrenadorSeleccionado.nombreLimpio}</strong> ({entrenadorSeleccionado.usuario.correo})
+                  </span>
+                </div>
+              ) : (
+                <p className="text-[10px] text-slate-400">
+                  Muestra los usuarios registrados con rol <strong>Entrenador</strong>. Puedes vincularlo aquí o desde Usuarios y Roles.
+                </p>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -312,7 +356,7 @@ export const ClubsView: React.FC = () => {
                 <span>
                   {editandoClubId
                     ? 'Guardar Cambios del Club'
-                    : 'Registrar Club & Habilitar Entrenador'}
+                    : 'Registrar Club'}
                 </span>
               </button>
             </div>
@@ -398,30 +442,47 @@ export const ClubsView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-900 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-300">
-                    <div>
-                      <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                        Entrenador Titular:
-                      </span>
-                      <strong className="text-slate-200">{club.entrenadorNombre}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                        Email Google:
-                      </span>
-                      <span className="text-amber-400 font-mono text-[11px] truncate block">
-                        {club.email}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 uppercase block font-semibold">
-                        Teléfono:
-                      </span>
-                      <span className="text-slate-300 font-mono text-[11px]">
-                        {club.telefonoContacto}
-                      </span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const entrenadoresDelClub = usuarios.filter(
+                      (u) =>
+                        u.rol === 'INSTRUCTOR' &&
+                        (u.clubId === club.id ||
+                          (club.email !== '' && u.correo.toLowerCase() === club.email.toLowerCase()))
+                    );
+                    return (
+                      <div className="pt-2 border-t border-slate-900 space-y-1.5 text-xs">
+                        <span className="text-[10px] text-slate-500 uppercase font-semibold flex items-center space-x-1">
+                          <Users className="w-3 h-3 text-cyan-400" />
+                          <span>Entrenadores relacionados ({entrenadoresDelClub.length}):</span>
+                        </span>
+                        {entrenadoresDelClub.length > 0 ? (
+                          <div className="space-y-1">
+                            {entrenadoresDelClub.map((ent) => (
+                              <div
+                                key={ent.id}
+                                className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800/80 rounded-lg px-2.5 py-1.5"
+                              >
+                                <div className="flex items-center space-x-2 min-w-0">
+                                  <UserCheck className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
+                                  <strong className="text-slate-200 truncate">
+                                    {obtenerNombreLimpioEntrenador(ent)}
+                                  </strong>
+                                </div>
+                                <span className="text-amber-400 font-mono text-[11px] inline-flex items-center space-x-1 truncate">
+                                  <Mail className="w-3 h-3 text-slate-500 flex-shrink-0" />
+                                  <span>{ent.correo}</span>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-slate-500 italic">
+                            Sin usuarios tipo Entrenador vinculados a este club.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

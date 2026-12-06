@@ -8,7 +8,7 @@ export default function GestionUsuariosPage() {
   return (
     <AppShell
       moduloRequerido="administracion"
-      mensajeRestriccion="Solo el Administrador (Presidente ADTKDLP) puede administrar usuarios y roles."
+      mensajeRestriccion="Solo el Administrador puede administrar usuarios y roles."
     >
       <UsuariosRolesView />
     </AppShell>

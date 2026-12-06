@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FileSpreadsheet,
   Download,
@@ -65,6 +65,38 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
   const [filas, setFilas] = useState<FilaExcelAtleta[]>([]);
   const [feedback, setFeedback] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
+  // Recalcular edad y categoría automáticamente si cambia la fecha de inicio del evento
+  useEffect(() => {
+    setFilas((prev) =>
+      prev.length === 0
+        ? prev
+        : prev.map((fila) =>
+            validarYClasificarFila(
+              {
+                idTemp: fila.idTemp,
+                numeroFila: fila.numeroFila,
+                primerNombre: fila.primerNombre,
+                segundoNombre: fila.segundoNombre,
+                apellidoPaterno: fila.apellidoPaterno,
+                apellidoMaterno: fila.apellidoMaterno,
+                fechaNacimiento: fila.fechaNacimiento,
+                pesoKg: fila.pesoKg,
+                genero: fila.genero,
+                generoInferido: fila.generoInferido,
+                gradoCinturon: fila.gradoCinturon,
+                gradoOriginal: fila.gradoOriginal,
+                ci: fila.ci,
+                email: fila.email,
+                incluyeKyorugui: fila.incluyeKyorugui,
+                incluyePoomsae: fila.incluyePoomsae,
+                seleccionado: fila.seleccionado,
+              },
+              fechaEvento
+            )
+          )
+    );
+  }, [fechaEvento]);
+
   const clubDestinoNombre =
     clubNombre || clubes?.find((c) => c.id === clubId)?.nombre || 'Club Seleccionado';
 
@@ -76,7 +108,7 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
       setFeedback({
         tipo: 'ok',
         texto:
-          'Plantilla Excel descargada. Ingresa la Fecha de Nacimiento para calcular la Edad automáticamente, selecciona el Grado desplegable y obtén la Categoría en vivo.',
+          'Plantilla Excel descargada. Ingresa Fecha de Nacimiento, marca SI en Kyorugui y/o Poomsae (puedes marcar ambas), elige el Grado desplegable y obtén la Categoría en vivo.',
       });
     } catch (err: any) {
       setFeedback({
@@ -136,7 +168,14 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
     cambios: Partial<
       Pick<
         FilaExcelAtleta,
-        'fechaNacimiento' | 'pesoKg' | 'genero' | 'generoInferido' | 'gradoCinturon' | 'seleccionado'
+        | 'fechaNacimiento'
+        | 'pesoKg'
+        | 'genero'
+        | 'generoInferido'
+        | 'gradoCinturon'
+        | 'incluyeKyorugui'
+        | 'incluyePoomsae'
+        | 'seleccionado'
       >
     >
   ) => {
@@ -160,7 +199,8 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
             gradoOriginal: actualizada.gradoOriginal,
             ci: actualizada.ci,
             email: actualizada.email,
-            modalidad: actualizada.modalidad,
+            incluyeKyorugui: actualizada.incluyeKyorugui,
+            incluyePoomsae: actualizada.incluyePoomsae,
             seleccionado:
               cambios.seleccionado !== undefined
                 ? cambios.seleccionado
@@ -180,6 +220,10 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
 
   const filasValidas = filas.filter((f) => f.valido);
   const filasSeleccionadas = filas.filter((f) => f.valido && f.seleccionado);
+  const totalInscripcionesSeleccionadas = filasSeleccionadas.reduce(
+    (acc, f) => acc + f.modalidades.length,
+    0
+  );
   const filasConError = filas.filter((f) => !f.valido);
 
   const toggleSeleccionarTodas = () => {
@@ -212,6 +256,7 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
         pesoDeclaradoKg: f.pesoKg || 0,
         clubId,
         modalidad: f.modalidad,
+        modalidades: f.modalidades,
       };
     });
 
@@ -252,7 +297,7 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
             )}
           </h3>
           <p className="text-xs text-slate-400">
-            Descarga la plantilla oficial (<strong className="text-slate-200">Nombre 1, Nombre 2, Apellido Paterno, Apellido Materno, Fecha de Nacimiento, Peso, Género y Grado desplegable</strong>). La edad se calcula automáticamente desde la fecha de nacimiento al día del campeonato ({fechaEvento}).
+            Descarga la plantilla oficial (<strong className="text-slate-200">Nombres, Apellidos, Fecha de Nacimiento, Peso, Género, Grado desplegable y columnas Kyorugui / Poomsae (SI/NO)</strong>). Puedes inscribir atletas en Kyorugui, Poomsae o ambas modalidades a la vez. Edad calculada al inicio ({fechaEvento}).
           </p>
         </div>
 
@@ -359,10 +404,13 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
           </div>
           <div className="flex flex-wrap justify-center gap-2 text-[10px] text-slate-400">
             <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
-              Edad calculada por Fecha de Nacimiento
+              Edad calculada al inicio del evento ({fechaEvento})
             </span>
             <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
               Selección desplegable de Grado en Excel
+            </span>
+            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
+              Columnas rápidas Kyorugui / Poomsae (SI/NO o X)
             </span>
             <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
               Autoselección de Categoría WT / FBT
@@ -433,7 +481,11 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>
-                  Confirmar e Inscribir ({filasSeleccionadas.length}) en {clubDestinoNombre}
+                  Confirmar e Inscribir ({filasSeleccionadas.length} atleta{filasSeleccionadas.length === 1 ? '' : 's'}
+                  {totalInscripcionesSeleccionadas !== filasSeleccionadas.length
+                    ? ` / ${totalInscripcionesSeleccionadas} insc.`
+                    : ''}
+                  ) en {clubDestinoNombre}
                 </span>
               </button>
             </div>
@@ -448,10 +500,11 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
                   <th className="py-2 px-2">Nombre 1 / Nombre 2</th>
                   <th className="py-2 px-2">Ap. Paterno / Materno</th>
                   <th className="py-2 px-2">Fecha Nac.</th>
-                  <th className="py-2 px-2 text-center">Edad (Auto)</th>
+                  <th className="py-2 px-2 text-center">Edad (Inicio)</th>
                   <th className="py-2 px-2 text-center">Peso (Kg)</th>
                   <th className="py-2 px-2">Género</th>
                   <th className="py-2 px-2">Grado (Selección)</th>
+                  <th className="py-2 px-2">Modalidad (Kyorugui / Poomsae)</th>
                   <th className="py-2 px-2">Categoría Autoseleccionada (WT/FBT)</th>
                   <th className="py-2 px-2 text-center">Quitar</th>
                 </tr>
@@ -523,7 +576,10 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
                         }
                         placeholder="Elegir fecha"
                         minYear={1940}
-                        maxYear={new Date().getFullYear()}
+                        maxYear={Math.max(
+                          new Date().getFullYear(),
+                          Number(fechaEvento.slice(0, 4)) || new Date().getFullYear()
+                        )}
                         error={
                           !fila.valido &&
                           fila.errores.some((er) => er.includes('Fecha') || er.includes('Edad'))
@@ -544,15 +600,20 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
                       <input
                         type="number"
                         step="0.1"
-                        min={10}
+                        min={fila.incluyeKyorugui ? 10 : 0}
                         max={200}
+                        placeholder={fila.incluyeKyorugui ? 'Kg *' : 'Opc.'}
                         value={fila.pesoKg ?? ''}
                         onChange={(e) =>
                           actualizarCampoFila(fila.idTemp, {
                             pesoKg: e.target.value ? parseFloat(e.target.value) : null,
                           })
                         }
-                        className="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-center text-white text-xs focus:outline-none focus:border-blue-500"
+                        className={`w-16 bg-slate-950 border rounded px-1.5 py-1 text-center text-white text-xs focus:outline-none focus:border-blue-500 ${
+                          !fila.valido && fila.errores.some((er) => er.includes('Peso'))
+                            ? 'border-red-500'
+                            : 'border-slate-700'
+                        }`}
                       />
                     </td>
                     <td className="py-2 px-2">
@@ -622,17 +683,75 @@ export const ExcelImportPanel: React.FC<ExcelImportPanelProps> = ({
                       </select>
                     </td>
                     <td className="py-2 px-2">
-                      {fila.valido && fila.clasificacion ? (
-                        <div className="space-y-0.5">
-                          <div className="inline-flex items-center space-x-1 text-[11px] font-bold text-emerald-300">
-                            <Sparkles className="w-3 h-3 text-amber-400 flex-shrink-0" />
-                            <span>
-                              {fila.clasificacion.rangoEdadTexto} • {fila.clasificacion.categoriaGrado}
-                            </span>
-                          </div>
-                          {fila.clasificacion.etiquetaDivisionPeso && (
-                            <div className="text-[10px] text-amber-300 font-medium">
-                              División: {fila.clasificacion.etiquetaDivisionPeso} ({fila.genero})
+                      <div className="flex flex-col gap-1">
+                        <label className="inline-flex items-center space-x-1.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={fila.incluyeKyorugui}
+                            onChange={(e) =>
+                              actualizarCampoFila(fila.idTemp, {
+                                incluyeKyorugui: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-600 bg-slate-950 text-blue-500 focus:ring-blue-500 focus:ring-offset-0"
+                          />
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              fila.incluyeKyorugui ? 'text-blue-300' : 'text-slate-500'
+                            }`}
+                          >
+                            Kyorugui
+                          </span>
+                        </label>
+                        <label className="inline-flex items-center space-x-1.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={fila.incluyePoomsae}
+                            onChange={(e) =>
+                              actualizarCampoFila(fila.idTemp, {
+                                incluyePoomsae: e.target.checked,
+                              })
+                            }
+                            className="rounded border-slate-600 bg-slate-950 text-fuchsia-500 focus:ring-fuchsia-500 focus:ring-offset-0"
+                          />
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              fila.incluyePoomsae ? 'text-fuchsia-300' : 'text-slate-500'
+                            }`}
+                          >
+                            Poomsae
+                          </span>
+                        </label>
+                      </div>
+                    </td>
+                    <td className="py-2 px-2">
+                      {fila.valido && (fila.clasificacionKyorugui || fila.clasificacionPoomsae) ? (
+                        <div className="space-y-1">
+                          {fila.clasificacionKyorugui && (
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center space-x-1 text-[11px] font-bold text-blue-300">
+                                <span className="px-1.5 py-0.2 rounded bg-blue-950 border border-blue-700/70 text-[9px] uppercase">
+                                  Kyorugui
+                                </span>
+                                <span>
+                                  {fila.clasificacionKyorugui.rangoEdadTexto} • {fila.clasificacionKyorugui.categoriaGrado}
+                                </span>
+                              </div>
+                              {fila.clasificacionKyorugui.etiquetaDivisionPeso && (
+                                <div className="text-[10px] text-amber-300 font-medium">
+                                  División: {fila.clasificacionKyorugui.etiquetaDivisionPeso} ({fila.genero})
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {fila.clasificacionPoomsae && (
+                            <div className="inline-flex items-center space-x-1 text-[11px] font-bold text-fuchsia-300">
+                              <span className="px-1.5 py-0.2 rounded bg-fuchsia-950 border border-fuchsia-700/70 text-[9px] uppercase">
+                                Poomsae
+                              </span>
+                              <span>
+                                {fila.clasificacionPoomsae.rangoEdadTexto} • {fila.clasificacionPoomsae.categoriaGrado} ({fila.genero})
+                              </span>
                             </div>
                           )}
                           {fila.advertencias.length > 0 && (

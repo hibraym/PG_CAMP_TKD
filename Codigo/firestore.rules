@@ -4,22 +4,6 @@ rules_version = '2';
 // Assumed Data Model (ADTKDLP - camp-tkd)
 // ===============================================================
 //
-// Collection: categorias
-// Document ID: {categoriaId} (e.g. "CADETE_WELTER")
-// Fields:
-//   - id: string (required, 1..80 chars)
-//   - campeonatoId: string (required, 1..80 chars)
-//   - modalidad: string (required, enum: ['KYORUGUI', 'POOMSAE'])
-//   - genero: string (required, enum: ['MASCULINO', 'FEMENINO'])
-//   - rangoEdad: string (required, enum of RangoEdad)
-//   - categoriaGrado: string (required, enum: ['FOMENTO', 'INICIAL', 'INTERMEDIO', 'AVANZADO'])
-//   - nombreDivisionPeso: string (optional, enum of DivisionPesoNombre)
-//   - pesoMinKg: number | null (optional, >= 0 and <= 300)
-//   - pesoMaxKg: number | null (optional, >= 0 and <= 999)
-//   - descripcion: string (required, 1..200 chars)
-//   - activa: bool (optional)
-//   - actualizadoEn: string (optional, <= 40 chars)
-//
 // Collection: usuarios
 // Document ID: {userId} (Firebase Auth UID)
 // Fields:
@@ -38,17 +22,21 @@ rules_version = '2';
 //   - id: string (required, 1..80 chars, immutable, matches campeonatoId)
 //   - nombre: string (required, 1..160 chars)
 //   - lugar: string (required, 0..200 chars)
-//   - estado: string (required, enum: ['CONVOCATORIA', 'INSCRIPCIONES_ABIERTAS', 'CONGRESILLO', 'PESAJE', 'EN_CURSO', 'FINALIZADO'])
+//   - estado: string (required, enum: ['CONVOCATORIA', 'INSCRIPCIONES_ABIERTAS', 'CONGRESILLO', 'CONGRESILLO_POOMSAE', 'PESAJE', 'EN_CURSO', 'FINALIZADO'])
 //   - fecha: string (required, YYYY-MM-DD)
 //   - fechaFinEvento: string | null (optional, YYYY-MM-DD)
 //   - fechaConvocatoria: string | null (optional, YYYY-MM-DD)
 //   - fechaInicioInscripcion: string (required, YYYY-MM-DD)
 //   - fechaFinInscripcion: string (required, YYYY-MM-DD)
-//   - fechaCongresillo: string | null (optional, YYYY-MM-DD)
+//   - fechaCongresillo: string | null (optional, YYYY-MM-DD) — Congresillo Kyorugui
+//   - fechaCongresilloPoomsae: string | null (optional, YYYY-MM-DD) — Congresillo de Poomsae
+//   - linkCongresilloKyorugui: string | null (optional, URL Meet/Zoom <= 500 chars)
+//   - linkCongresilloPoomsae: string | null (optional, URL Meet/Zoom <= 500 chars)
 //   - fechaPesaje: string | null (optional, YYYY-MM-DD)
+//   - cronogramaFases: map | null (optional, keys: convocatoria, inscripciones, congresilloKyorugui, congresilloPoomsae, pesaje, evento; cada uno con fechaInicio, horaInicio, fechaFin, horaFin)
 //   - numeroTatamis: number (required, 1..8)
 //   - intentosPesajeMax: number (required, 1..10)
-//   - faseActual: number (required, 1..8)
+//   - faseActual: number (required, 1..9)
 //   - asignaciones: map | null (optional, keys: juezPorArea, modoInspeccion, inspectorGlobalId, inspectorPorArea)
 //   - lineaTiempo: map | null (optional, keys: estadoActual, faseActual, porcentajeAvance, hitos, actualizadoEn)
 //   - creadoEn: string | null (optional, immutable on update, <= 40 chars)
@@ -101,114 +89,64 @@ service cloud.firestore {
     }
 
     function isValidIsoDate(val) {
-      return val is string && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      return val is string && val.size() == 10;
+    }
+
+    function isValidMeetingUrl(val) {
+      return val is string && val.size() <= 500;
+    }
+
+    function isValidCronogramaFases(cf) {
+      let allowedKeys = [
+        'convocatoria',
+        'inscripciones',
+        'congresilloKyorugui',
+        'congresilloPoomsae',
+        'pesaje',
+        'evento'
+      ];
+      return cf is map &&
+             cf.keys().hasOnly(allowedKeys) &&
+             cf.size() <= 6;
     }
 
     function obtenerRol() {
-      return isAuthenticated() && ('rol' in request.auth.token) ? request.auth.token.rol : null;
+      return isAuthenticated() && ('rol' in request.auth.token) && request.auth.token.rol is string
+        ? request.auth.token.rol
+        : '';
     }
 
-    function tieneRolEnUsuarios(rolEsperado) {
+    function tieneRolEnUsuarios(rolesPermitidos) {
       return isAuthenticated() &&
              exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
-             get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == rolEsperado &&
-             get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.activo == true;
+             get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('rol', '') in rolesPermitidos &&
+             get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('activo', false) == true;
     }
 
-    function esPresidente() {
+    function esAdministrador() {
       return isAuthenticated() && (
-        obtenerRol() == 'PRESIDENTE' ||
-        tieneRolEnUsuarios('PRESIDENTE') ||
         (request.auth.token.email_verified == true && request.auth.token.email == 'hibraym.udabol@gmail.com') ||
-        (request.auth.token.email_verified == true && request.auth.token.email == 'presidente@tkdlapaz.bo')
+        (request.auth.token.email_verified == true && request.auth.token.email == 'presidente@tkdlapaz.bo') ||
+        obtenerRol() in ['ADMINISTRADOR', 'Administrador', 'PRESIDENTE'] ||
+        tieneRolEnUsuarios(['ADMINISTRADOR', 'Administrador', 'PRESIDENTE'])
       );
     }
 
     function esInstructor() {
-      return isAuthenticated() && (obtenerRol() == 'INSTRUCTOR' || tieneRolEnUsuarios('INSTRUCTOR'));
+      return isAuthenticated() && (obtenerRol() == 'INSTRUCTOR' || tieneRolEnUsuarios(['INSTRUCTOR']));
     }
 
     function esJuezTatami() {
-      return isAuthenticated() && (obtenerRol() == 'ASISTENTE_TECNICO_JUEZ' || tieneRolEnUsuarios('ASISTENTE_TECNICO_JUEZ'));
+      return isAuthenticated() && (obtenerRol() == 'ASISTENTE_TECNICO_JUEZ' || tieneRolEnUsuarios(['ASISTENTE_TECNICO_JUEZ']));
     }
 
     function esAsistenteInspeccion() {
-      return isAuthenticated() && (obtenerRol() == 'ASISTENTE_TECNICO_INSPECCION' || tieneRolEnUsuarios('ASISTENTE_TECNICO_INSPECCION'));
+      return isAuthenticated() && (obtenerRol() == 'ASISTENTE_TECNICO_INSPECCION' || tieneRolEnUsuarios(['ASISTENTE_TECNICO_INSPECCION']));
     }
 
     // ===============================================================
     // Domain Validators
     // ===============================================================
-
-    function isValidCategoria(data) {
-      let allowedFields = [
-        'id',
-        'campeonatoId',
-        'modalidad',
-        'genero',
-        'rangoEdad',
-        'categoriaGrado',
-        'nombreDivisionPeso',
-        'pesoMinKg',
-        'pesoMaxKg',
-        'descripcion',
-        'activa',
-        'actualizadoEn'
-      ];
-      let requiredFields = [
-        'id',
-        'campeonatoId',
-        'modalidad',
-        'genero',
-        'rangoEdad',
-        'categoriaGrado',
-        'descripcion'
-      ];
-      let validModalidades = ['KYORUGUI', 'POOMSAE'];
-      let validGeneros = ['MASCULINO', 'FEMENINO'];
-      let validRangosEdad = [
-        'PRE_INFANTIL_A',
-        'PRE_INFANTIL_B',
-        'INFANTIL',
-        'CADETE',
-        'JUVENIL',
-        'MAYOR',
-        'MASTER_U45',
-        'MASTER_U55',
-        'MASTER_PLUS55'
-      ];
-      let validGrados = ['FOMENTO', 'INICIAL', 'INTERMEDIO', 'AVANZADO'];
-      let validDivisiones = [
-        'FIN',
-        'FLY',
-        'BANTAM',
-        'FEATHER',
-        'LIGHT',
-        'LIGHT_WELTER',
-        'WELTER',
-        'LIGHT_MIDDLE',
-        'MIDDLE',
-        'LIGHT_HEAVY',
-        'HEAVY',
-        'LIBRE'
-      ];
-
-      return hasOnlyAllowedFields(allowedFields) &&
-             hasRequiredFields(requiredFields) &&
-             validStringLength(data, 'id', 1, 80) &&
-             validStringLength(data, 'campeonatoId', 1, 80) &&
-             data.modalidad in validModalidades &&
-             data.genero in validGeneros &&
-             data.rangoEdad in validRangosEdad &&
-             data.categoriaGrado in validGrados &&
-             validStringLength(data, 'descripcion', 1, 200) &&
-             (!('nombreDivisionPeso' in data) || data.nombreDivisionPeso == null || data.nombreDivisionPeso in validDivisiones) &&
-             (!('pesoMinKg' in data) || data.pesoMinKg == null || (data.pesoMinKg is number && data.pesoMinKg >= 0 && data.pesoMinKg <= 300)) &&
-             (!('pesoMaxKg' in data) || data.pesoMaxKg == null || (data.pesoMaxKg is number && data.pesoMaxKg >= 0 && data.pesoMaxKg <= 999)) &&
-             (!('pesoMinKg' in data) || !('pesoMaxKg' in data) || data.pesoMinKg == null || data.pesoMaxKg == null || data.pesoMaxKg >= data.pesoMinKg) &&
-             (!('activa' in data) || data.activa is bool) &&
-             (!('actualizadoEn' in data) || (data.actualizadoEn is string && data.actualizadoEn.size() <= 40));
-    }
 
     function isValidUsuario(data) {
       let allowedFields = [
@@ -223,7 +161,7 @@ service cloud.firestore {
       ];
       let requiredFields = ['id', 'nombreVisible', 'correo', 'rol', 'activo'];
       let validRoles = [
-        'PRESIDENTE',
+        'ADMINISTRADOR',
         'INSTRUCTOR',
         'ASISTENTE_TECNICO_JUEZ',
         'ASISTENTE_TECNICO_INSPECCION',
@@ -258,6 +196,7 @@ service cloud.firestore {
         'CONVOCATORIA',
         'INSCRIPCIONES_ABIERTAS',
         'CONGRESILLO',
+        'CONGRESILLO_POOMSAE',
         'PESAJE',
         'EN_CURSO',
         'FINALIZADO'
@@ -266,7 +205,7 @@ service cloud.firestore {
              lt.keys().hasOnly(allowedKeys) &&
              lt.keys().hasAll(allowedKeys) &&
              lt.estadoActual in validEstados &&
-             lt.faseActual is number && lt.faseActual >= 1 && lt.faseActual <= 8 &&
+             lt.faseActual is number && lt.faseActual >= 1 && lt.faseActual <= 9 &&
              lt.porcentajeAvance is number && lt.porcentajeAvance >= 0 && lt.porcentajeAvance <= 100 &&
              lt.hitos is list && lt.hitos.size() >= 1 && lt.hitos.size() <= 10 &&
              lt.actualizadoEn is string && lt.actualizadoEn.size() >= 1 && lt.actualizadoEn.size() <= 40;
@@ -284,7 +223,11 @@ service cloud.firestore {
         'fechaInicioInscripcion',
         'fechaFinInscripcion',
         'fechaCongresillo',
+        'fechaCongresilloPoomsae',
+        'linkCongresilloKyorugui',
+        'linkCongresilloPoomsae',
         'fechaPesaje',
+        'cronogramaFases',
         'numeroTatamis',
         'intentosPesajeMax',
         'faseActual',
@@ -309,6 +252,7 @@ service cloud.firestore {
         'CONVOCATORIA',
         'INSCRIPCIONES_ABIERTAS',
         'CONGRESILLO',
+        'CONGRESILLO_POOMSAE',
         'PESAJE',
         'EN_CURSO',
         'FINALIZADO'
@@ -326,10 +270,14 @@ service cloud.firestore {
              (!('fechaFinEvento' in data) || data.fechaFinEvento == null || isValidIsoDate(data.fechaFinEvento)) &&
              (!('fechaConvocatoria' in data) || data.fechaConvocatoria == null || isValidIsoDate(data.fechaConvocatoria)) &&
              (!('fechaCongresillo' in data) || data.fechaCongresillo == null || isValidIsoDate(data.fechaCongresillo)) &&
+             (!('fechaCongresilloPoomsae' in data) || data.fechaCongresilloPoomsae == null || isValidIsoDate(data.fechaCongresilloPoomsae)) &&
+             (!('linkCongresilloKyorugui' in data) || data.linkCongresilloKyorugui == null || isValidMeetingUrl(data.linkCongresilloKyorugui)) &&
+             (!('linkCongresilloPoomsae' in data) || data.linkCongresilloPoomsae == null || isValidMeetingUrl(data.linkCongresilloPoomsae)) &&
              (!('fechaPesaje' in data) || data.fechaPesaje == null || isValidIsoDate(data.fechaPesaje)) &&
+             (!('cronogramaFases' in data) || data.cronogramaFases == null || isValidCronogramaFases(data.cronogramaFases)) &&
              data.numeroTatamis is number && data.numeroTatamis >= 1 && data.numeroTatamis <= 8 &&
              data.intentosPesajeMax is number && data.intentosPesajeMax >= 1 && data.intentosPesajeMax <= 10 &&
-             data.faseActual is number && data.faseActual >= 1 && data.faseActual <= 8 &&
+             data.faseActual is number && data.faseActual >= 1 && data.faseActual <= 9 &&
              (!('asignaciones' in data) || data.asignaciones == null || isValidAsignaciones(data.asignaciones)) &&
              (!('lineaTiempo' in data) || data.lineaTiempo == null || isValidLineaTiempo(data.lineaTiempo)) &&
              (!('creadoEn' in data) || data.creadoEn == null || (data.creadoEn is string && data.creadoEn.size() <= 40)) &&
@@ -350,102 +298,91 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // 1. Categorías Reglamentarias WT / ADTKDLP
-    // Lectura para usuarios autenticados; creación, modificación y eliminación exclusivas del Presidente/Admin
-    match /categorias/{categoriaId} {
-      allow read: if isAuthenticated();
-      allow create: if esPresidente() &&
-                       isValidCategoria(request.resource.data) &&
-                       request.resource.data.id == categoriaId;
-      allow update: if esPresidente() &&
-                       isValidCategoria(request.resource.data) &&
-                       request.resource.data.id == resource.data.id;
-      allow delete: if esPresidente();
-    }
-
-    // 1b. Gestión de Campeonatos y Línea de Tiempo en tiempo real
-    // Lectura para usuarios autenticados; gestión exclusiva del Presidente/Admin
+    // 1. Gestión de Campeonatos y Línea de Tiempo en tiempo real
+    // Lectura para usuarios autenticados; gestión exclusiva del Administrador
     match /campeonatos/{campeonatoId} {
       allow read: if isAuthenticated();
-      allow create: if esPresidente() &&
+      allow create: if esAdministrador() &&
                        isValidCampeonato(request.resource.data) &&
                        request.resource.data.id == campeonatoId;
-      allow update: if esPresidente() &&
+      allow update: if esAdministrador() &&
                        isValidCampeonato(request.resource.data) &&
-                       request.resource.data.id == resource.data.id &&
-                       (!('creadoEn' in resource.data) || resource.data.creadoEn == null || request.resource.data.creadoEn == resource.data.creadoEn);
-      allow delete: if esPresidente();
+                       request.resource.data.id == campeonatoId &&
+                       (!('id' in resource.data) || resource.data.id == campeonatoId) &&
+                       (!('creadoEn' in resource.data) || resource.data.creadoEn == null || !(resource.data.creadoEn is string) || request.resource.data.creadoEn == resource.data.creadoEn);
+      allow delete: if esAdministrador();
     }
 
     // 1c. Configuración global del campeonato activo (puntero sincronizado en línea)
     match /configuracion/{configId} {
       allow read: if isAuthenticated();
-      allow create, update: if esPresidente() &&
+      allow create, update: if esAdministrador() &&
                                configId == 'campeonato_activo' &&
                                isValidConfigCampeonatoActivo(request.resource.data);
       allow delete: if false;
     }
 
     // 2. Usuarios y Roles (contiene PII: correo)
-    // Solo el propietario del documento o el Presidente pueden leerlo;
+    // Solo el propietario del documento o el Administrador pueden leerlo;
     // el propietario solo puede crear/actualizar perfil no privilegiado sin escalar rol.
     match /usuarios/{userId} {
-      allow read: if isOwner(userId) || esPresidente();
+      allow read: if isOwner(userId) || esAdministrador();
       allow create: if isValidUsuario(request.resource.data) && (
-                       esPresidente() ||
+                       esAdministrador() ||
                        (isOwner(userId) && uidUnchanged() && request.resource.data.rol == 'PUBLICO_COMPETIDOR')
                      );
       allow update: if isValidUsuario(request.resource.data) && uidNotModified() && (
-                       esPresidente() ||
+                       esAdministrador() ||
                        (isOwner(userId) && request.resource.data.rol == resource.data.rol && request.resource.data.activo == resource.data.activo)
                      );
-      allow delete: if esPresidente();
+      allow delete: if esAdministrador();
     }
 
     // 3. Clubes y Asociaciones Municipales
     match /clubes/{clubId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente();
+      allow write: if esAdministrador();
     }
     match /asociaciones/{asocId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente();
+      allow write: if esAdministrador();
     }
 
     // 4. Competidores e Inscripciones
     match /competidores/{competidorId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente() || esInstructor();
+      allow write: if esAdministrador() || esInstructor();
     }
     match /inscripciones/{inscripcionId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente() || esInstructor();
+      allow create, delete: if esAdministrador() || esInstructor();
+      allow update: if esAdministrador() || esInstructor() || esAsistenteInspeccion();
     }
 
     // 5. Llaves y Combates
     match /llaves/{llaveId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente();
+      allow write: if esAdministrador();
     }
     match /combates/{combateId} {
       allow read: if isAuthenticated();
-      allow create, delete: if esPresidente();
-      allow update: if esPresidente() || esJuezTatami();
+      allow create, delete: if esAdministrador();
+      allow update: if esAdministrador() || esJuezTatami();
     }
 
     // 6. Pesajes y Equipos de Protección
     match /pesajes/{pesajeId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente() || esAsistenteInspeccion();
+      allow write: if esAdministrador() || esAsistenteInspeccion();
     }
     match /inspecciones/{inspeccionId} {
       allow read: if isAuthenticated();
-      allow write: if esPresidente() || esAsistenteInspeccion();
+      allow write: if esAdministrador() || esAsistenteInspeccion();
     }
 
     // 7. Auditoría
     match /auditoria/{eventoId} {
-      allow read: if esPresidente();
+      allow read: if esAdministrador();
       allow create: if isAuthenticated();
       allow update, delete: if false;
     }

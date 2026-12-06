@@ -2,8 +2,10 @@
 // Caso: Asociación Departamental de Taekwondo de La Paz (ADTKDLP)
 
 import { Usuario, RolUsuario, Club, Competidor } from '@/types';
-import { auth, db, esFirebaseConfigurado } from './config';
+import { auth, db, esFirebaseConfigurado, firebaseConfig } from './config';
+import { initializeApp, deleteApp } from 'firebase/app';
 import { 
+  getAuth,
   GoogleAuthProvider, 
   signInWithPopup, 
   signOut, 
@@ -20,21 +22,28 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 export const USUARIOS_DEMO: Usuario[] = [
   {
     id: 'USR_ADMIN_HIBRAYM',
-    nombreVisible: 'Hibraym Orellana (Administrador General)',
+    nombreVisible: 'Hibraym Orellana (Administrador)',
+    primerNombre: 'Hibraym',
+    apellidoPaterno: 'Orellana',
     correo: 'hibraym.udabol@gmail.com',
-    rol: 'PRESIDENTE',
+    rol: 'ADMINISTRADOR',
     activo: true,
   },
   {
-    id: 'USR_PRESIDENTE',
-    nombreVisible: 'Dra. Ana Evelin Hernández (Presidente ADTKDLP)',
+    id: 'USR_ADMIN_INSTITUCIONAL',
+    nombreVisible: 'Dra. Ana Evelin Hernández (Administrador)',
+    primerNombre: 'Ana',
+    segundoNombre: 'Evelin',
+    apellidoPaterno: 'Hernández',
     correo: 'presidente@tkdlapaz.bo',
-    rol: 'PRESIDENTE',
+    rol: 'ADMINISTRADOR',
     activo: true,
   },
   {
     id: 'USR_INSTRUCTOR',
     nombreVisible: 'Sabonim Carlos Flores (Instructor Fortaleza Kwan)',
+    primerNombre: 'Carlos',
+    apellidoPaterno: 'Flores',
     correo: 'instructor.fortaleza@tkdlapaz.bo',
     rol: 'INSTRUCTOR',
     clubId: 'CLUB_1',
@@ -44,6 +53,8 @@ export const USUARIOS_DEMO: Usuario[] = [
   {
     id: 'USR_JUEZ',
     nombreVisible: 'Prof. Simón Onofre (Asistente Técnico / Juez Tatami 1)',
+    primerNombre: 'Simón',
+    apellidoPaterno: 'Onofre',
     correo: 'juez.tatami@tkdlapaz.bo',
     rol: 'ASISTENTE_TECNICO_JUEZ',
     activo: true,
@@ -51,6 +62,8 @@ export const USUARIOS_DEMO: Usuario[] = [
   {
     id: 'USR_INSPECCION',
     nombreVisible: 'Asistente Marcelo Quispe (Pesaje & Inspección de Equipos)',
+    primerNombre: 'Marcelo',
+    apellidoPaterno: 'Quispe',
     correo: 'inspeccion.pesaje@tkdlapaz.bo',
     rol: 'ASISTENTE_TECNICO_INSPECCION',
     activo: true,
@@ -58,6 +71,9 @@ export const USUARIOS_DEMO: Usuario[] = [
   {
     id: 'USR_COMPETIDOR',
     nombreVisible: 'Hibraym Orellana Bravo (Competidor Fortaleza Kwan)',
+    primerNombre: 'Hibraym',
+    apellidoPaterno: 'Orellana',
+    apellidoMaterno: 'Bravo',
     correo: 'hibraym.orellana@tkdlapaz.bo',
     rol: 'PUBLICO_COMPETIDOR',
     clubId: 'CLUB_1',
@@ -67,11 +83,55 @@ export const USUARIOS_DEMO: Usuario[] = [
   {
     id: 'USR_PUBLICO',
     nombreVisible: 'Público General / Espectador',
+    primerNombre: 'Público',
+    apellidoPaterno: 'General',
     correo: 'publico@tkdlapaz.bo',
     rol: 'PUBLICO_COMPETIDOR',
     activo: true,
   },
 ];
+
+/**
+ * Normaliza roles heredados de base de datos (ej. 'PRESIDENTE' -> 'ADMINISTRADOR')
+ */
+export function normalizarRolUsuario(rol: unknown): RolUsuario {
+  const rolNorm = typeof rol === 'string' ? rol.trim().toUpperCase() : '';
+  if (rolNorm === 'ADMINISTRADOR' || rolNorm === 'PRESIDENTE') return 'ADMINISTRADOR';
+  if (rolNorm === 'INSTRUCTOR') return 'INSTRUCTOR';
+  if (rolNorm === 'ASISTENTE_TECNICO_JUEZ') return 'ASISTENTE_TECNICO_JUEZ';
+  if (rolNorm === 'ASISTENTE_TECNICO_INSPECCION') return 'ASISTENTE_TECNICO_INSPECCION';
+  return 'PUBLICO_COMPETIDOR';
+}
+
+/**
+ * Normaliza descripciones heredadas del rol Administrador guardadas en Firestore
+ */
+export function normalizarNombreVisibleAdmin(nombre: string): string {
+  return nombre
+    .replace(/\((?:Presidente|Administrador)(?:\s+General|\s+ADTKDLP|\s*\/\s*Presidente(?:\s+ADTKDLP)?)\)/gi, '(Administrador)')
+    .trim();
+}
+
+/**
+ * Etiqueta legible oficial de cada rol en el sistema
+ */
+export function obtenerEtiquetaRol(rol: RolUsuario | string): string {
+  switch (rol) {
+    case 'ADMINISTRADOR':
+    case 'PRESIDENTE':
+      return 'Administrador';
+    case 'INSTRUCTOR':
+      return 'Entrenador de Club';
+    case 'ASISTENTE_TECNICO_JUEZ':
+      return 'Juez de Tatami';
+    case 'ASISTENTE_TECNICO_INSPECCION':
+      return 'Control • Pesaje y Equipos';
+    case 'PUBLICO_COMPETIDOR':
+      return 'Competidor / Público';
+    default:
+      return String(rol);
+  }
+}
 
 /**
  * Resuelve el rol y los datos del actor a partir de su correo electrónico (email)
@@ -83,7 +143,7 @@ export function resolverActorPorEmail(
 ): Usuario {
   const correoLimpio = email.trim().toLowerCase();
 
-  // 1. Verificar si coincide con el Administrador General o Presidente
+  // 1. Verificar si coincide con el Administrador
   if (
     correoLimpio === 'hibraym.udabol@gmail.com' ||
     correoLimpio === 'presidente@tkdlapaz.bo' || 
@@ -91,12 +151,12 @@ export function resolverActorPorEmail(
     correoLimpio.includes('admin')
   ) {
     return {
-      id: correoLimpio === 'hibraym.udabol@gmail.com' ? 'USR_ADMIN_HIBRAYM' : 'USR_PRESIDENTE',
+      id: correoLimpio === 'hibraym.udabol@gmail.com' ? 'USR_ADMIN_HIBRAYM' : 'USR_ADMIN_INSTITUCIONAL',
       nombreVisible: correoLimpio === 'hibraym.udabol@gmail.com' 
-        ? 'Hibraym Orellana (Administrador General)' 
-        : 'Dra. Ana Evelin Hernández (Presidente ADTKDLP)',
+        ? 'Hibraym Orellana (Administrador)' 
+        : 'Dra. Ana Evelin Hernández (Administrador)',
       correo: correoLimpio,
-      rol: 'PRESIDENTE',
+      rol: 'ADMINISTRADOR',
       activo: true,
     };
   }
@@ -163,6 +223,27 @@ export function resolverActorPorEmail(
 }
 
 /**
+ * Diagnóstico rápido del documento /usuarios/{uid} y estado de Auth cuando Firestore devuelve permission-denied
+ */
+export async function diagnosticarPermisoUsuarioFirestore(firebaseUser: User): Promise<string> {
+  const uid = firebaseUser.uid;
+  const infoAuth = `uid=${uid}, emailVerified=${firebaseUser.emailVerified}`;
+  if (!esFirebaseConfigurado() || !db) {
+    return `${infoAuth}, firestore=no-configurado`;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'usuarios', uid));
+    if (!snap.exists()) {
+      return `${infoAuth}, doc /usuarios/${uid}=NO EXISTE`;
+    }
+    const d = snap.data();
+    return `${infoAuth}, doc /usuarios/${uid}={rol:${JSON.stringify(d?.rol)}, activo:${JSON.stringify(d?.activo)}}`;
+  } catch (err: any) {
+    return `${infoAuth}, error leyendo /usuarios/${uid}=${err?.code || err?.message}`;
+  }
+}
+
+/**
  * Traduce los códigos de error de Firebase Authentication al español comprensible
  */
 export function traducirErrorFirebase(codigo: string): string {
@@ -218,11 +299,29 @@ export async function sincronizarUsuarioFirestore(
 
       if (snapshot && snapshot.exists()) {
         const data = snapshot.data();
+        const rolNormalizado = normalizarRolUsuario(data.rol);
+        const nombreOriginal = data.nombreVisible || firebaseUser.displayName || 'Usuario TKD';
+        const nombreNormalizado = normalizarNombreVisibleAdmin(nombreOriginal);
+
+        // Si el documento en Firestore tenía rol/etiqueta heredada ('PRESIDENTE' o 'ADTKDLP'), migrarlo automáticamente
+        if (data.rol !== rolNormalizado || nombreOriginal !== nombreNormalizado) {
+          setDoc(userDocRef, {
+            id: uid,
+            nombreVisible: nombreNormalizado,
+            correo: email,
+            rol: rolNormalizado,
+            clubId: data.clubId || null,
+            clubNombre: data.clubNombre || null,
+            activo: data.activo !== false,
+            actualizadoEn: new Date().toISOString(),
+          }, { merge: true }).catch(e => console.warn('Aviso migración rol usuario Firestore:', e));
+        }
+
         return {
           id: uid,
-          nombreVisible: data.nombreVisible || firebaseUser.displayName || 'Usuario TKD',
+          nombreVisible: nombreNormalizado,
           correo: email,
-          rol: data.rol as RolUsuario,
+          rol: rolNormalizado,
           clubId: data.clubId,
           clubNombre: data.clubNombre,
           activo: data.activo !== false,
@@ -286,7 +385,9 @@ export async function iniciarSesionConEmailYPasswordFirebase(
 }
 
 /**
- * Registro de nuevo usuario en Firebase Authentication y creación de documento en Firestore
+ * Registro de nuevo usuario en Firebase Authentication y creación de documento en Firestore.
+ * Usa una instancia secundaria de FirebaseApp para NO cerrar ni reemplazar la sesión activa del Administrador,
+ * de modo que el documento /usuarios/{uid} se guarda en Firestore con permisos de Administrador.
  */
 export async function registrarUsuarioFirebase(
   email: string,
@@ -295,27 +396,65 @@ export async function registrarUsuarioFirebase(
   rol: RolUsuario,
   clubId?: string,
   clubNombre?: string,
-  clubes: Club[] = [],
-  competidores: Competidor[] = []
+  _clubes: Club[] = [],
+  _competidores: Competidor[] = []
 ): Promise<Usuario> {
-  const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  const user = userCredential.user;
+  const correoLimpio = email.trim().toLowerCase();
+  const rolNormalizado = normalizarRolUsuario(rol);
+  const nombreLimpio = normalizarNombreVisibleAdmin(nombreVisible.trim());
 
-  // Actualizar display name en Firebase Auth
+  const appSecundaria = initializeApp(firebaseConfig, `admin-reg-${Date.now()}`);
+  const authSecundario = getAuth(appSecundaria);
+
+  let uidNuevo = '';
   try {
-    await updateProfile(user, { displayName: nombreVisible });
-  } catch (e) {
-    console.warn('No se pudo actualizar displayName en Auth:', e);
+    const userCredential = await createUserWithEmailAndPassword(authSecundario, correoLimpio, password);
+    const user = userCredential.user;
+    uidNuevo = user.uid;
+
+    try {
+      await updateProfile(user, { displayName: nombreLimpio });
+    } catch (e) {
+      console.warn('No se pudo actualizar displayName en Auth:', e);
+    }
+
+    await signOut(authSecundario);
+  } finally {
+    try {
+      await deleteApp(appSecundaria);
+    } catch {
+      // Ignorar limpieza si ya fue eliminada
+    }
   }
 
-  // Sincronizar en Firestore con el rol asignado
-  return await sincronizarUsuarioFirestore(
-    user,
-    clubes,
-    competidores,
-    rol,
-    { nombreVisible, clubId, clubNombre }
-  );
+  // Guardar /usuarios/{uidNuevo} usando la sesión primaria del Administrador (esAdministrador() == true)
+  if (esFirebaseConfigurado() && db) {
+    const userDocRef = doc(db, 'usuarios', uidNuevo);
+    await setDoc(
+      userDocRef,
+      {
+        id: uidNuevo,
+        nombreVisible: nombreLimpio,
+        correo: correoLimpio,
+        rol: rolNormalizado,
+        clubId: clubId || null,
+        clubNombre: clubNombre || null,
+        activo: true,
+        actualizadoEn: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  }
+
+  return {
+    id: uidNuevo,
+    nombreVisible: nombreLimpio,
+    correo: correoLimpio,
+    rol: rolNormalizado,
+    clubId,
+    clubNombre,
+    activo: true,
+  };
 }
 
 /**
@@ -415,7 +554,7 @@ export interface PestanaNav {
 
 /**
  * Matriz de Permisos Estricta según la documentación de grado:
- * - Presidente (Administrador): Puede ver TODOS los módulos y todos los submódulos de Gestión y Reportes.
+ * - Administrador: Puede ver TODOS los módulos y todos los submódulos de Gestión y Reportes.
  * - Instructor (Entrenador): Puede acceder a Gestión > Inscripción de atletas y al módulo de Reportes (Ranking, Horarios y Llaves).
  * - Asistente Técnico (Juez): Actualiza el resultado de combates y consulta Reportes.
  * - Asistente Técnico (Inspección): Realiza el pesaje y chequeo de equipo, y consulta Reportes.
@@ -423,7 +562,7 @@ export interface PestanaNav {
  */
 export function verificarPermisoModulo(rol: RolUsuario, modulo: ModuloSistema): boolean {
   switch (rol) {
-    case 'PRESIDENTE':
+    case 'ADMINISTRADOR':
       return true;
 
     case 'INSTRUCTOR':
@@ -476,10 +615,10 @@ export function obtenerPestanasPermitidas(rol: RolUsuario): PestanaNav[] {
       submodulos: [
         { id: 'campeonato', label: 'Campeonato', href: '/gestion/campeonato', modulo: 'administracion' },
         { id: 'inscripciones', label: 'Inscripción de atletas', href: '/gestion/inscripciones', modulo: 'inscripciones' },
+        { id: 'competidores_categorias', label: 'Competidores y sorteo de formas', href: '/gestion/competidores', modulo: 'inscripciones' },
         { id: 'municipios', label: 'Administración de municipios', href: '/gestion/municipios', modulo: 'administracion' },
         { id: 'clubs', label: 'Administración de clubs', href: '/gestion/clubs', modulo: 'administracion' },
         { id: 'usuarios', label: 'Administración de usuarios y roles', href: '/gestion/usuarios', modulo: 'administracion' },
-        { id: 'categorias', label: 'Administración de categorías', href: '/gestion/categorias', modulo: 'administracion' },
         { id: 'generar_llaves', label: 'Generación de llaves', href: '/gestion/llaves', modulo: 'administracion' },
       ],
     },

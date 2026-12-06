@@ -8,7 +8,7 @@ export default function GestionMunicipiosPage() {
   return (
     <AppShell
       moduloRequerido="administracion"
-      mensajeRestriccion="Solo el Administrador (Presidente ADTKDLP) puede administrar municipios y asociaciones municipales."
+      mensajeRestriccion="Solo el Administrador puede administrar municipios y asociaciones municipales."
     >
       <MunicipiosView />
     </AppShell>

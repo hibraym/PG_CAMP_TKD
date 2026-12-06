@@ -157,13 +157,13 @@ export function generarLlaveEliminacionDirecta(opciones: OpcionesGeneracionLlave
     const cantidadCombatesRonda = tamanoCuadro / Math.pow(2, r);
 
     for (let pos = 0; pos < cantidadCombatesRonda; pos++) {
-      const combateId = `C_${categoriaId}_R${r}_P${pos}`;
+      const combateId = `C_${campeonatoId}_${categoriaId}_R${r}_P${pos}`;
       const horaEstimada = sumarMinutosAHora(horaInicio, minutosTranscurridos);
       minutosTranscurridos += duracionEstimadaMinutos;
 
       const nuevoCombate: Combate = {
         id: combateId,
-        llaveId: `LLAVE_${categoriaId}`,
+        llaveId: `LLAVE_${campeonatoId}_${categoriaId}`,
         campeonatoId,
         categoriaId,
         areaId: areaInicioId,

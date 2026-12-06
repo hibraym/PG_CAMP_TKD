@@ -16,173 +16,80 @@ import { db, esFirebaseConfigurado } from './config';
 import {
   Campeonato,
   ConfiguracionAsignaciones,
-  EstadoNodoLineaTiempo,
+  EstadoCampeonato,
   FaseCampeonato,
   HitoLineaTiempo,
   LineaTiempoCampeonato,
+  TOTAL_FASES_CAMPEONATO,
 } from '@/types';
+import {
+  calcularEstadoNodoCronologico,
+  calcularPorcentajeCronologico,
+  FASE_POR_ESTADO_CAMPEONATO,
+  normalizarUrlReunion,
+  obtenerCronogramaDesdeCampeonato,
+  ordenarFasesCronologicamente,
+  sincronizarCamposPlanosDesdeCronograma,
+} from '@/lib/cronogramaFases';
 
 const COLECCION_CAMPEONATOS = 'campeonatos';
 const COLECCION_CONFIGURACION = 'configuracion';
 const DOC_CAMPEONATO_ACTIVO = 'campeonato_activo';
 
-const ESTADOS_VALIDOS: Campeonato['estado'][] = [
-  'CONVOCATORIA',
+const ESTADOS_VALIDOS: EstadoCampeonato[] = [
   'INSCRIPCIONES_ABIERTAS',
   'CONGRESILLO',
+  'CONGRESILLO_POOMSAE',
   'PESAJE',
   'EN_CURSO',
   'FINALIZADO',
 ];
 
-const FASE_POR_ESTADO: Record<Campeonato['estado'], FaseCampeonato> = {
-  CONVOCATORIA: 1,
-  INSCRIPCIONES_ABIERTAS: 2,
-  CONGRESILLO: 3,
-  PESAJE: 5,
-  EN_CURSO: 7,
-  FINALIZADO: 8,
-};
-
-function calcularEstadoNodo(
-  indiceHito: number,
-  estadoCampeonato: Campeonato['estado']
-): EstadoNodoLineaTiempo {
-  switch (estadoCampeonato) {
-    case 'CONVOCATORIA':
-      return indiceHito === 0 ? 'activo' : 'pendiente';
-    case 'INSCRIPCIONES_ABIERTAS':
-      if (indiceHito === 0) return 'completado';
-      if (indiceHito === 1 || indiceHito === 2) return 'activo';
-      return 'pendiente';
-    case 'CONGRESILLO':
-      if (indiceHito <= 2) return 'completado';
-      if (indiceHito === 3) return 'activo';
-      return 'pendiente';
-    case 'PESAJE':
-      if (indiceHito <= 3) return 'completado';
-      if (indiceHito === 4) return 'activo';
-      return 'pendiente';
-    case 'EN_CURSO':
-      if (indiceHito <= 4) return 'completado';
-      if (indiceHito === 5) return 'activo';
-      return 'pendiente';
-    case 'FINALIZADO':
-      return 'completado';
-    default:
-      return 'pendiente';
-  }
-}
-
-function calcularPorcentajeProgreso(estadoCampeonato: Campeonato['estado']): number {
-  switch (estadoCampeonato) {
-    case 'CONVOCATORIA':
-      return 8;
-    case 'INSCRIPCIONES_ABIERTAS':
-      return 34;
-    case 'CONGRESILLO':
-      return 52;
-    case 'PESAJE':
-      return 68;
-    case 'EN_CURSO':
-      return 86;
-    case 'FINALIZADO':
-      return 100;
-    default:
-      return 0;
-  }
-}
-
-function normalizarFechaIso(valor?: string, fallback?: string): string {
-  if (valor && /^\d{4}-\d{2}-\d{2}$/.test(valor.trim())) {
-    return valor.trim();
-  }
-  if (fallback && /^\d{4}-\d{2}-\d{2}$/.test(fallback.trim())) {
-    return fallback.trim();
-  }
-  const now = new Date();
-  const y = String(now.getFullYear()).padStart(4, '0');
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+const FASE_POR_ESTADO: Record<EstadoCampeonato, FaseCampeonato> = FASE_POR_ESTADO_CAMPEONATO;
 
 /**
  * Construye el snapshot estructurado de la línea de tiempo del cronograma
- * para guardarlo sincronizado en Cloud Firestore junto al campeonato.
+ * ordenado cronológicamente por fecha y hora de inicio/fin para guardarlo
+ * sincronizado en Cloud Firestore junto al campeonato.
  */
 export function construirLineaTiempo(camp: Campeonato, ahoraIso?: string): LineaTiempoCampeonato {
-  const fechaBase = normalizarFechaIso(camp.fecha);
-  const fechaFinEvento = normalizarFechaIso(camp.fechaFinEvento, fechaBase);
-  const fechaConvocatoria = normalizarFechaIso(camp.fechaConvocatoria, fechaBase);
-  const fechaInicioInscripcion = normalizarFechaIso(camp.fechaInicioInscripcion, fechaBase);
-  const fechaFinInscripcion = normalizarFechaIso(camp.fechaFinInscripcion, fechaInicioInscripcion);
-  const fechaCongresillo = normalizarFechaIso(camp.fechaCongresillo, fechaFinInscripcion);
-  const fechaPesaje = normalizarFechaIso(camp.fechaPesaje, fechaBase);
+  const cronograma = obtenerCronogramaDesdeCampeonato(camp);
+  const fasesOrdenadas = ordenarFasesCronologicamente(cronograma);
 
-  const estado = ESTADOS_VALIDOS.includes(camp.estado) ? camp.estado : 'CONVOCATORIA';
+  const estado: EstadoCampeonato = ESTADOS_VALIDOS.includes(camp.estado)
+    ? camp.estado
+    : 'INSCRIPCIONES_ABIERTAS';
   const faseActual = camp.faseActual ?? FASE_POR_ESTADO[estado];
   const timestamp = ahoraIso || new Date().toISOString();
 
-  const hitosDefinidos: Array<{
-    id: string;
-    titulo: string;
-    fecha: string;
-    estadoAsociado: Campeonato['estado'];
-  }> = [
-    {
-      id: 'convocatoria',
-      titulo: 'Convocatoria',
-      fecha: fechaConvocatoria,
-      estadoAsociado: 'CONVOCATORIA',
-    },
-    {
-      id: 'inicio_inscripciones',
-      titulo: 'Inicio Inscripciones',
-      fecha: fechaInicioInscripcion,
-      estadoAsociado: 'INSCRIPCIONES_ABIERTAS',
-    },
-    {
-      id: 'fin_inscripciones',
-      titulo: 'Fin Inscripciones',
-      fecha: fechaFinInscripcion,
-      estadoAsociado: 'INSCRIPCIONES_ABIERTAS',
-    },
-    {
-      id: 'congresillo',
-      titulo: 'Congresillo Técnico',
-      fecha: fechaCongresillo,
-      estadoAsociado: 'CONGRESILLO',
-    },
-    {
-      id: 'pesaje',
-      titulo: 'Pesaje Oficial',
-      fecha: fechaPesaje,
-      estadoAsociado: 'PESAJE',
-    },
-    {
-      id: 'inicio_evento',
-      titulo: 'Inicio del Evento',
-      fecha: fechaBase,
-      estadoAsociado: 'EN_CURSO',
-    },
-    {
-      id: 'fin_evento',
-      titulo: 'Fin del Evento',
-      fecha: fechaFinEvento,
-      estadoAsociado: 'FINALIZADO',
-    },
-  ];
+  const linkKyorugui = normalizarUrlReunion(camp.linkCongresilloKyorugui).slice(0, 500);
+  const linkPoomsae = normalizarUrlReunion(camp.linkCongresilloPoomsae).slice(0, 500);
 
-  const hitos: HitoLineaTiempo[] = hitosDefinidos.map((h, idx) => ({
-    ...h,
-    estadoNodo: calcularEstadoNodo(idx, estado),
-  }));
+  const hitos: HitoLineaTiempo[] = fasesOrdenadas.map((f, idx) => {
+    const linkReunion =
+      f.clave === 'congresilloKyorugui'
+        ? linkKyorugui
+        : f.clave === 'congresilloPoomsae'
+          ? linkPoomsae
+          : '';
+    return {
+      id: f.idHito,
+      titulo: f.titulo,
+      fecha: f.rango.fechaInicio,
+      fechaInicio: f.rango.fechaInicio,
+      horaInicio: f.rango.horaInicio,
+      fechaFin: f.rango.fechaFin,
+      horaFin: f.rango.horaFin,
+      ...(linkReunion ? { linkReunion } : {}),
+      estadoAsociado: f.estadoAsociado,
+      estadoNodo: calcularEstadoNodoCronologico(idx, fasesOrdenadas, estado),
+    };
+  });
 
   return {
     estadoActual: estado,
     faseActual,
-    porcentajeAvance: calcularPorcentajeProgreso(estado),
+    porcentajeAvance: calcularPorcentajeCronologico(fasesOrdenadas, estado),
     hitos,
     actualizadoEn: timestamp,
   };
@@ -221,20 +128,17 @@ function serializarAsignaciones(asignaciones?: ConfiguracionAsignaciones) {
 }
 
 /**
- * Normaliza un objeto Campeonato + Línea de Tiempo para cumplir estrictamente
- * el esquema de firestore.rules (sin valores undefined).
+ * Normaliza un objeto Campeonato + Cronograma por Fases + Línea de Tiempo
+ * para cumplir estrictamente el esquema de firestore.rules (sin valores undefined).
  */
 export function serializarCampeonato(camp: Campeonato) {
   const ahoraIso = new Date().toISOString();
-  const fecha = normalizarFechaIso(camp.fecha);
-  const fechaFinEvento = normalizarFechaIso(camp.fechaFinEvento, fecha);
-  const fechaConvocatoria = normalizarFechaIso(camp.fechaConvocatoria, fecha);
-  const fechaInicioInscripcion = normalizarFechaIso(camp.fechaInicioInscripcion, fecha);
-  const fechaFinInscripcion = normalizarFechaIso(camp.fechaFinInscripcion, fechaInicioInscripcion);
-  const fechaCongresillo = normalizarFechaIso(camp.fechaCongresillo, fechaFinInscripcion);
-  const fechaPesaje = normalizarFechaIso(camp.fechaPesaje, fecha);
+  const cronogramaFases = obtenerCronogramaDesdeCampeonato(camp);
+  const camposPlanos = sincronizarCamposPlanosDesdeCronograma(cronogramaFases);
 
-  const estado = ESTADOS_VALIDOS.includes(camp.estado) ? camp.estado : 'CONVOCATORIA';
+  const estado: EstadoCampeonato = ESTADOS_VALIDOS.includes(camp.estado)
+    ? camp.estado
+    : 'INSCRIPCIONES_ABIERTAS';
   const numeroTatamis = Math.max(1, Math.min(8, Math.round(Number(camp.numeroTatamis) || 3)));
   const intentosPesajeMax = Math.max(
     1,
@@ -242,18 +146,21 @@ export function serializarCampeonato(camp: Campeonato) {
   );
   const faseNum = Math.max(
     1,
-    Math.min(8, Math.round(Number(camp.faseActual ?? FASE_POR_ESTADO[estado])))
+    Math.min(
+      TOTAL_FASES_CAMPEONATO,
+      Math.round(Number(camp.faseActual ?? FASE_POR_ESTADO[estado]))
+    )
   ) as FaseCampeonato;
+
+  const linkCongresilloKyorugui = normalizarUrlReunion(camp.linkCongresilloKyorugui).slice(0, 500);
+  const linkCongresilloPoomsae = normalizarUrlReunion(camp.linkCongresilloPoomsae).slice(0, 500);
 
   const normalizado: Campeonato = {
     ...camp,
-    fecha,
-    fechaFinEvento,
-    fechaConvocatoria,
-    fechaInicioInscripcion,
-    fechaFinInscripcion,
-    fechaCongresillo,
-    fechaPesaje,
+    ...camposPlanos,
+    linkCongresilloKyorugui,
+    linkCongresilloPoomsae,
+    cronogramaFases,
     estado,
     numeroTatamis,
     intentosPesajeMax,
@@ -265,13 +172,16 @@ export function serializarCampeonato(camp: Campeonato) {
     nombre: camp.nombre.trim().slice(0, 160),
     lugar: camp.lugar.trim().slice(0, 200),
     estado,
-    fecha,
-    fechaFinEvento,
-    fechaConvocatoria,
-    fechaInicioInscripcion,
-    fechaFinInscripcion,
-    fechaCongresillo,
-    fechaPesaje,
+    fecha: camposPlanos.fecha,
+    fechaFinEvento: camposPlanos.fechaFinEvento,
+    fechaInicioInscripcion: camposPlanos.fechaInicioInscripcion,
+    fechaFinInscripcion: camposPlanos.fechaFinInscripcion,
+    fechaCongresillo: camposPlanos.fechaCongresillo,
+    fechaCongresilloPoomsae: camposPlanos.fechaCongresilloPoomsae,
+    linkCongresilloKyorugui,
+    linkCongresilloPoomsae,
+    fechaPesaje: camposPlanos.fechaPesaje,
+    cronogramaFases,
     numeroTatamis,
     intentosPesajeMax,
     faseActual: faseNum,
@@ -286,16 +196,27 @@ export function serializarCampeonato(camp: Campeonato) {
  * Convierte un documento de Cloud Firestore (/campeonatos/{docId}) a Campeonato
  */
 function deserializarCampeonato(docId: string, data: Record<string, any>): Campeonato {
-  const estado: Campeonato['estado'] = ESTADOS_VALIDOS.includes(data.estado)
+  const estado: EstadoCampeonato = ESTADOS_VALIDOS.includes(data.estado)
     ? data.estado
-    : 'CONVOCATORIA';
-  const fecha = normalizarFechaIso(data.fecha);
+    : 'INSCRIPCIONES_ABIERTAS';
   const faseRaw = Number(data.faseActual);
   const faseActual = (
-    Number.isFinite(faseRaw) && faseRaw >= 1 && faseRaw <= 8
+    Number.isFinite(faseRaw) && faseRaw >= 1 && faseRaw <= TOTAL_FASES_CAMPEONATO
       ? Math.round(faseRaw)
       : FASE_POR_ESTADO[estado]
   ) as FaseCampeonato;
+
+  const cronogramaFases = obtenerCronogramaDesdeCampeonato({
+    fecha: data.fecha,
+    fechaFinEvento: data.fechaFinEvento,
+    fechaInicioInscripcion: data.fechaInicioInscripcion,
+    fechaFinInscripcion: data.fechaFinInscripcion,
+    fechaCongresillo: data.fechaCongresillo,
+    fechaCongresilloPoomsae: data.fechaCongresilloPoomsae,
+    fechaPesaje: data.fechaPesaje,
+    cronogramaFases: data.cronogramaFases,
+  });
+  const camposPlanos = sincronizarCamposPlanosDesdeCronograma(cronogramaFases);
 
   const asignacionesRaw = data.asignaciones;
   const asignaciones: ConfiguracionAsignaciones = {
@@ -313,16 +234,16 @@ function deserializarCampeonato(docId: string, data: Record<string, any>): Campe
     nombre: typeof data.nombre === 'string' && data.nombre ? data.nombre : 'Campeonato sin nombre',
     lugar: typeof data.lugar === 'string' ? data.lugar : '',
     estado,
-    fecha,
-    fechaFinEvento: normalizarFechaIso(data.fechaFinEvento, fecha),
-    fechaConvocatoria: normalizarFechaIso(data.fechaConvocatoria, fecha),
-    fechaInicioInscripcion: normalizarFechaIso(data.fechaInicioInscripcion, fecha),
-    fechaFinInscripcion: normalizarFechaIso(
-      data.fechaFinInscripcion,
-      data.fechaInicioInscripcion || fecha
-    ),
-    fechaCongresillo: normalizarFechaIso(data.fechaCongresillo, data.fechaFinInscripcion || fecha),
-    fechaPesaje: normalizarFechaIso(data.fechaPesaje, fecha),
+    ...camposPlanos,
+    linkCongresilloKyorugui:
+      typeof data.linkCongresilloKyorugui === 'string'
+        ? normalizarUrlReunion(data.linkCongresilloKyorugui)
+        : '',
+    linkCongresilloPoomsae:
+      typeof data.linkCongresilloPoomsae === 'string'
+        ? normalizarUrlReunion(data.linkCongresilloPoomsae)
+        : '',
+    cronogramaFases,
     numeroTatamis: Math.max(1, Math.min(8, Math.round(Number(data.numeroTatamis) || 3))),
     intentosPesajeMax: Math.max(1, Math.min(10, Math.round(Number(data.intentosPesajeMax) || 2))),
     faseActual,
@@ -331,10 +252,7 @@ function deserializarCampeonato(docId: string, data: Record<string, any>): Campe
     actualizadoEn: typeof data.actualizadoEn === 'string' ? data.actualizadoEn : undefined,
   };
 
-  camp.lineaTiempo =
-    data.lineaTiempo && Array.isArray(data.lineaTiempo.hitos)
-      ? (data.lineaTiempo as LineaTiempoCampeonato)
-      : construirLineaTiempo(camp, camp.actualizadoEn);
+  camp.lineaTiempo = construirLineaTiempo(camp, camp.actualizadoEn);
 
   return camp;
 }
@@ -394,6 +312,67 @@ export function suscribirCampeonatoActivoFirestore(
       if (onError) onError(err);
     }
   );
+}
+
+/**
+ * Diagnóstico detallado para identificar qué campo o condición de firestore.rules rechaza un campeonato
+ */
+export async function diagnosticarCampeonatoFirestore(campeonato: Campeonato): Promise<string> {
+  const ref = doc(db, COLECCION_CAMPEONATOS, campeonato.id);
+  let docInfo = 'docPrevio=NO_EXISTE';
+  let creadoEnExistente = campeonato.creadoEn;
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const d = snap.data();
+      docInfo = `docPrevio=EXISTE(id=${JSON.stringify(d?.id)}, creadoEnType=${typeof d?.creadoEn}, creadoEn=${JSON.stringify(d?.creadoEn)})`;
+      if (typeof d?.creadoEn === 'string' && d.creadoEn.length > 0) {
+        creadoEnExistente = d.creadoEn;
+      }
+    }
+  } catch (e: any) {
+    docInfo = `docPrevio=ERR(${e?.code || e?.message})`;
+  }
+
+  const payload = serializarCampeonato({
+    ...campeonato,
+    creadoEn: creadoEnExistente,
+  });
+
+  const isoRe = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+  const fallos: string[] = [];
+  const allowed = new Set([
+    'id','nombre','lugar','estado','fecha','fechaFinEvento','fechaConvocatoria',
+    'fechaInicioInscripcion','fechaFinInscripcion','fechaCongresillo','fechaCongresilloPoomsae',
+    'linkCongresilloKyorugui','linkCongresilloPoomsae',
+    'fechaPesaje','cronogramaFases','numeroTatamis','intentosPesajeMax','faseActual',
+    'asignaciones','lineaTiempo','creadoEn','actualizadoEn',
+  ]);
+  for (const k of Object.keys(payload)) {
+    if (!allowed.has(k)) fallos.push(`extraKey:${k}`);
+  }
+  if (!payload.id || payload.id !== campeonato.id) fallos.push(`idMismatch:${payload.id}!=${campeonato.id}`);
+  if (!payload.nombre) fallos.push('nombreVacio');
+  for (const fk of ['fecha','fechaInicioInscripcion','fechaFinInscripcion','fechaFinEvento','fechaCongresillo','fechaCongresilloPoomsae','fechaPesaje'] as const) {
+    const v = (payload as any)[fk];
+    if (v != null && !isoRe.test(String(v))) fallos.push(`badDate:${fk}=${v}`);
+  }
+  if (payload.cronogramaFases) {
+    for (const [clave, r] of Object.entries(payload.cronogramaFases)) {
+      if (r.fechaInicio?.length !== 10 || r.fechaFin?.length !== 10 || r.horaInicio?.length !== 5 || r.horaFin?.length !== 5) {
+        fallos.push(`badCrono:${clave}=${JSON.stringify(r)}`);
+      }
+    }
+  }
+  if (payload.lineaTiempo) {
+    const lt = payload.lineaTiempo;
+    if (!Array.isArray(lt.hitos) || lt.hitos.length < 1 || lt.hitos.length > 10) fallos.push(`badHitos:${lt.hitos?.length}`);
+    if (typeof lt.porcentajeAvance !== 'number' || Number.isNaN(lt.porcentajeAvance) || lt.porcentajeAvance < 0 || lt.porcentajeAvance > 100) {
+      fallos.push(`badPct:${lt.porcentajeAvance}`);
+    }
+  }
+
+  return `${docInfo}, keys=${Object.keys(payload).length}, estado=${payload.estado}, fase=${payload.faseActual}, fallosPayload=${fallos.length ? fallos.join(';') : 'NINGUNO'}`;
 }
 
 /**

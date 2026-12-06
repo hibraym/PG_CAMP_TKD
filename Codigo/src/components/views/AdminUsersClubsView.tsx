@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { Club, RolUsuario, Usuario } from '@/types';
+import { componerNombreUsuario, separarNombreUsuario } from '@/lib/usuarioNombre';
 import { 
   ShieldCheck, 
   Users, 
@@ -45,13 +46,14 @@ export const AdminUsersClubsView: React.FC = () => {
   const [municipioClub, setMunicipioClub] = useState(
     municipios[0]?.municipio || 'Nuestra Señora de La Paz'
   );
-  const [entrenadorNombre, setEntrenadorNombre] = useState('');
-  const [entrenadorEmail, setEntrenadorEmail] = useState('');
-  const [telefonoClub, setTelefonoClub] = useState('');
+  const [entrenadorUsuarioId, setEntrenadorUsuarioId] = useState<string>('');
 
   // Estados Formulario Nuevo/Editar Usuario
   const [editandoUsuarioId, setEditandoUsuarioId] = useState<string | null>(null);
-  const [nombreUsuario, setNombreUsuario] = useState('');
+  const [primerNombreUsuario, setPrimerNombreUsuario] = useState('');
+  const [segundoNombreUsuario, setSegundoNombreUsuario] = useState('');
+  const [apellidoPaternoUsuario, setApellidoPaternoUsuario] = useState('');
+  const [apellidoMaternoUsuario, setApellidoMaternoUsuario] = useState('');
   const [emailUsuario, setEmailUsuario] = useState('');
   const [rolUsuario, setRolUsuario] = useState<RolUsuario>('INSTRUCTOR');
   const [clubUsuarioId, setClubUsuarioId] = useState(clubes[0]?.id || '');
@@ -65,23 +67,45 @@ export const AdminUsersClubsView: React.FC = () => {
   const [cargando, setCargando] = useState(false);
 
   // Verificación de permiso estricto
-  if (usuarioActual.rol !== 'PRESIDENTE') {
+  if (usuarioActual.rol !== 'ADMINISTRADOR') {
     return (
       <div className="p-8 text-center text-slate-400">
         <ShieldCheck className="w-12 h-12 text-red-500 mx-auto mb-3" />
         <h2 className="text-xl font-bold text-white">Acceso Restringido</h2>
-        <p className="text-sm mt-1">Este módulo es de uso exclusivo para la Presidencia y Administración Oficial de la ADTKDLP.</p>
+        <p className="text-sm mt-1">Este módulo es de uso exclusivo para el Administrador.</p>
       </div>
     );
   }
+
+  const entrenadoresRegistrados = usuarios
+    .filter((u) => u.rol === 'INSTRUCTOR')
+    .map((u) => {
+      const compuesto = componerNombreUsuario(separarNombreUsuario(u));
+      const nombreLimpio =
+        compuesto || u.nombreVisible.replace(/\s*\([^)]*\)\s*/g, '').trim() || u.nombreVisible;
+      const clubAsignado = clubes.find(
+        (c) =>
+          c.id !== editandoClubId &&
+          (c.id === u.clubId || c.email.toLowerCase() === u.correo.toLowerCase())
+      );
+      return {
+        usuario: u,
+        nombreLimpio,
+        clubAsignado,
+        disponible: !clubAsignado && u.activo,
+      };
+    })
+    .sort((a, b) => Number(b.disponible) - Number(a.disponible));
+
+  const entrenadorSeleccionado = entrenadoresRegistrados.find(
+    (e) => e.usuario.id === entrenadorUsuarioId
+  );
 
   const cancelarEdicionClub = () => {
     setEditandoClubId(null);
     setNombreClub('');
     setMunicipioClub(municipios[0]?.municipio || 'Nuestra Señora de La Paz');
-    setEntrenadorNombre('');
-    setEntrenadorEmail('');
-    setTelefonoClub('');
+    setEntrenadorUsuarioId('');
   };
 
   const iniciarEdicionClub = (club: Club) => {
@@ -89,9 +113,12 @@ export const AdminUsersClubsView: React.FC = () => {
     setEditandoClubId(club.id);
     setNombreClub(club.nombre);
     setMunicipioClub(club.municipioId);
-    setEntrenadorNombre(club.entrenadorNombre);
-    setEntrenadorEmail(club.email);
-    setTelefonoClub(club.telefonoContacto === 'S/N' ? '' : club.telefonoContacto);
+    const usuarioVinculado = usuarios.find(
+      (u) =>
+        u.rol === 'INSTRUCTOR' &&
+        (u.clubId === club.id || (club.email !== '' && u.correo.toLowerCase() === club.email.toLowerCase()))
+    );
+    setEntrenadorUsuarioId(usuarioVinculado?.id || '');
   };
 
   // 1. Manejador de Registro / Edición de Club
@@ -99,18 +126,22 @@ export const AdminUsersClubsView: React.FC = () => {
     e.preventDefault();
     setMensaje(null);
 
-    if (!nombreClub.trim() || !entrenadorNombre.trim() || !entrenadorEmail.trim()) {
-      setMensaje({ tipo: 'error', texto: 'Por favor complete todos los datos obligatorios del club y su entrenador.' });
+    if (!nombreClub.trim()) {
+      setMensaje({ tipo: 'error', texto: 'Por favor ingrese el nombre del club.' });
       return;
     }
+
+    const nombreEntrenadorFinal = entrenadorSeleccionado?.nombreLimpio || '';
+    const emailEntrenadorFinal = entrenadorSeleccionado?.usuario.correo || '';
 
     if (editandoClubId) {
       const res = editarClub(editandoClubId, {
         nombre: nombreClub,
         municipioId: municipioClub,
-        entrenadorNombre,
-        email: entrenadorEmail,
-        telefonoContacto: telefonoClub || 'S/N',
+        entrenadorNombre: nombreEntrenadorFinal,
+        email: emailEntrenadorFinal,
+        telefonoContacto: 'S/N',
+        entrenadorUsuarioId: entrenadorUsuarioId || undefined,
       });
       setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
       if (res.exito) cancelarEdicionClub();
@@ -120,17 +151,16 @@ export const AdminUsersClubsView: React.FC = () => {
     const res = agregarClub({
       nombre: nombreClub,
       municipioId: municipioClub,
-      entrenadorNombre: entrenadorNombre,
-      email: entrenadorEmail,
-      telefonoContacto: telefonoClub || 'S/N'
+      entrenadorNombre: nombreEntrenadorFinal,
+      email: emailEntrenadorFinal,
+      telefonoContacto: 'S/N',
+      entrenadorUsuarioId: entrenadorUsuarioId || undefined,
     });
 
     if (res.exito) {
       setMensaje({ tipo: 'ok', texto: res.mensaje });
       setNombreClub('');
-      setEntrenadorNombre('');
-      setEntrenadorEmail('');
-      setTelefonoClub('');
+      setEntrenadorUsuarioId('');
     } else {
       setMensaje({ tipo: 'error', texto: res.mensaje });
     }
@@ -146,7 +176,10 @@ export const AdminUsersClubsView: React.FC = () => {
 
   const cancelarEdicionUsuario = () => {
     setEditandoUsuarioId(null);
-    setNombreUsuario('');
+    setPrimerNombreUsuario('');
+    setSegundoNombreUsuario('');
+    setApellidoPaternoUsuario('');
+    setApellidoMaternoUsuario('');
     setEmailUsuario('');
     setRolUsuario('INSTRUCTOR');
     setClubUsuarioId(clubes[0]?.id || '');
@@ -154,9 +187,13 @@ export const AdminUsersClubsView: React.FC = () => {
   };
 
   const iniciarEdicionUsuario = (usr: Usuario) => {
+    const partes = separarNombreUsuario(usr);
     setMensaje(null);
     setEditandoUsuarioId(usr.id);
-    setNombreUsuario(usr.nombreVisible);
+    setPrimerNombreUsuario(partes.primerNombre);
+    setSegundoNombreUsuario(partes.segundoNombre);
+    setApellidoPaternoUsuario(partes.apellidoPaterno);
+    setApellidoMaternoUsuario(partes.apellidoMaterno);
     setEmailUsuario(usr.correo);
     setRolUsuario(usr.rol);
     setClubUsuarioId(usr.clubId || clubes[0]?.id || '');
@@ -168,14 +205,28 @@ export const AdminUsersClubsView: React.FC = () => {
     e.preventDefault();
     setMensaje(null);
 
-    if (!nombreUsuario.trim() || !emailUsuario.trim()) {
-      setMensaje({ tipo: 'error', texto: 'El nombre y correo electrónico son obligatorios.' });
+    if (!primerNombreUsuario.trim() || !apellidoPaternoUsuario.trim() || !emailUsuario.trim()) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'Nombre 1, Apellido Paterno y correo electrónico son obligatorios.',
+      });
       return;
     }
 
+    const nombreCompleto = componerNombreUsuario({
+      primerNombre: primerNombreUsuario,
+      segundoNombre: segundoNombreUsuario,
+      apellidoPaterno: apellidoPaternoUsuario,
+      apellidoMaterno: apellidoMaternoUsuario,
+    });
+
     if (editandoUsuarioId) {
       const res = editarUsuario(editandoUsuarioId, {
-        nombreVisible: nombreUsuario,
+        nombreVisible: nombreCompleto,
+        primerNombre: primerNombreUsuario.trim(),
+        segundoNombre: segundoNombreUsuario.trim() || undefined,
+        apellidoPaterno: apellidoPaternoUsuario.trim(),
+        apellidoMaterno: apellidoMaternoUsuario.trim() || undefined,
         correo: emailUsuario,
         rol: rolUsuario,
         clubId: rolUsuario === 'INSTRUCTOR' ? clubUsuarioId : undefined,
@@ -188,7 +239,11 @@ export const AdminUsersClubsView: React.FC = () => {
     setCargando(true);
     try {
       const res = await registrarUsuarioDesdeAdmin({
-        nombre: nombreUsuario,
+        nombre: nombreCompleto,
+        primerNombre: primerNombreUsuario.trim(),
+        segundoNombre: segundoNombreUsuario.trim() || undefined,
+        apellidoPaterno: apellidoPaternoUsuario.trim(),
+        apellidoMaterno: apellidoMaternoUsuario.trim() || undefined,
         email: emailUsuario,
         rol: rolUsuario,
         clubId: rolUsuario === 'INSTRUCTOR' ? clubUsuarioId : undefined,
@@ -197,7 +252,10 @@ export const AdminUsersClubsView: React.FC = () => {
 
       if (res.exito) {
         setMensaje({ tipo: 'ok', texto: res.mensaje });
-        setNombreUsuario('');
+        setPrimerNombreUsuario('');
+        setSegundoNombreUsuario('');
+        setApellidoPaternoUsuario('');
+        setApellidoMaternoUsuario('');
         setEmailUsuario('');
         setPasswordUsuario('');
       } else {
@@ -218,7 +276,7 @@ export const AdminUsersClubsView: React.FC = () => {
 
   const getEtiquetaRol = (rol: RolUsuario) => {
     switch (rol) {
-      case 'PRESIDENTE': return 'Presidente (ADTKDLP)';
+      case 'ADMINISTRADOR': return 'Administrador';
       case 'INSTRUCTOR': return 'Instructor de Club';
       case 'ASISTENTE_TECNICO_JUEZ': return 'Asistente Juez (Marcador)';
       case 'ASISTENTE_TECNICO_INSPECCION': return 'Asistente Pesaje & Equipos';
@@ -229,7 +287,7 @@ export const AdminUsersClubsView: React.FC = () => {
 
   const getColorRol = (rol: RolUsuario) => {
     switch (rol) {
-      case 'PRESIDENTE': return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+      case 'ADMINISTRADOR': return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
       case 'INSTRUCTOR': return 'bg-blue-500/20 text-blue-300 border-blue-500/40';
       case 'ASISTENTE_TECNICO_JUEZ': return 'bg-red-500/20 text-red-300 border-red-500/40';
       case 'ASISTENTE_TECNICO_INSPECCION': return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
@@ -244,7 +302,7 @@ export const AdminUsersClubsView: React.FC = () => {
         <div>
           <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold mb-2">
             <ShieldCheck className="w-4 h-4 text-amber-400" />
-            <span>Módulo Exclusivo de Presidencia ADTKDLP</span>
+            <span>Módulo Exclusivo de Administrador</span>
           </div>
           <h2 className="text-2xl font-black text-white flex items-center space-x-2">
             <span>Administración de Clubes, Usuarios & Roles</span>
@@ -356,7 +414,7 @@ export const AdminUsersClubsView: React.FC = () => {
                 >
                   {municipios.map((m) => (
                     <option key={m.id} value={m.municipio}>
-                      {m.municipio}
+                      {m.siglas ? `${m.municipio} (${m.siglas})` : m.municipio}
                     </option>
                   ))}
                   {!municipios.some(m => m.municipio === municipioClub) && municipioClub && (
@@ -366,49 +424,32 @@ export const AdminUsersClubsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">Nombre Completo del Entrenador / Sabonim:</label>
-                <input
-                  type="text"
-                  required
-                  value={entrenadorNombre}
-                  onChange={e => setEntrenadorNombre(e.target.value)}
-                  placeholder="ej. Sabonim Ramiro Mendoza"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
                 <label className="block text-slate-300 font-semibold mb-1">
-                  Correo Electrónico del Entrenador (Para acceso con Google):
+                  Entrenador del Club (Usuarios tipo Entrenador):
                 </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                  <input
-                    type="email"
-                    required
-                    value={entrenadorEmail}
-                    onChange={e => setEntrenadorEmail(e.target.value)}
-                    placeholder="entrenador@gmail.com"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono"
-                  />
-                </div>
-                <span className="text-[10px] text-amber-400/90 mt-1 block">
-                  💡 Este es el mail con el que el entrenador iniciará sesión con Google en el sistema.
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">Teléfono / WhatsApp de Contacto:</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                  <input
-                    type="text"
-                    value={telefonoClub}
-                    onChange={e => setTelefonoClub(e.target.value)}
-                    placeholder="ej. +591 71512345"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono"
-                  />
-                </div>
+                <select
+                  value={entrenadorUsuarioId}
+                  onChange={(e) => setEntrenadorUsuarioId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-medium"
+                >
+                  <option value="">
+                    — Seleccionar usuario tipo Entrenador (opcional) —
+                  </option>
+                  {entrenadoresRegistrados.map(({ usuario, nombreLimpio, clubAsignado }) => (
+                    <option
+                      key={usuario.id}
+                      value={usuario.id}
+                      disabled={Boolean(clubAsignado) || !usuario.activo}
+                    >
+                      {nombreLimpio} — {usuario.correo}
+                      {clubAsignado
+                        ? ` (Asignado a: ${clubAsignado.nombre})`
+                        : !usuario.activo
+                          ? ' (Inactivo)'
+                          : ' (Disponible)'}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="flex items-center gap-2">
@@ -426,7 +467,7 @@ export const AdminUsersClubsView: React.FC = () => {
                   className={`flex-1 py-2.5 text-white font-bold rounded-xl transition shadow flex items-center justify-center space-x-2 ${editandoClubId ? 'bg-amber-600 hover:bg-amber-500' : 'bg-blue-600 hover:bg-blue-500'}`}
                 >
                   {editandoClubId ? <Save className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
-                  <span>{editandoClubId ? 'Guardar Cambios del Club' : 'Registrar Club & Habilitar Entrenador'}</span>
+                  <span>{editandoClubId ? 'Guardar Cambios del Club' : 'Registrar Club'}</span>
                 </button>
               </div>
             </form>
@@ -523,16 +564,54 @@ export const AdminUsersClubsView: React.FC = () => {
             </div>
 
             <form onSubmit={handleRegistrarUsuario} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">Nombre Completo y Título:</label>
-                <input
-                  type="text"
-                  required
-                  value={nombreUsuario}
-                  onChange={e => setNombreUsuario(e.target.value)}
-                  placeholder="ej. Prof. Simón Onofre"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Nombre 1 *</label>
+                  <input
+                    type="text"
+                    required
+                    value={primerNombreUsuario}
+                    onChange={e => setPrimerNombreUsuario(e.target.value)}
+                    placeholder="Ej. Simón"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Nombre 2</label>
+                  <input
+                    type="text"
+                    value={segundoNombreUsuario}
+                    onChange={e => setSegundoNombreUsuario(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Apellido Paterno *</label>
+                  <input
+                    type="text"
+                    required
+                    value={apellidoPaternoUsuario}
+                    onChange={e => setApellidoPaternoUsuario(e.target.value)}
+                    placeholder="Ej. Onofre"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">Apellido Materno</label>
+                  <input
+                    type="text"
+                    value={apellidoMaternoUsuario}
+                    onChange={e => setApellidoMaternoUsuario(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
               </div>
 
               <div>
@@ -561,7 +640,7 @@ export const AdminUsersClubsView: React.FC = () => {
                   <option value="ASISTENTE_TECNICO_JUEZ">Asistente Técnico - Juez de Tatami (Marcador)</option>
                   <option value="ASISTENTE_TECNICO_INSPECCION">Asistente Técnico - Pesaje & Equipos</option>
                   <option value="PUBLICO_COMPETIDOR">Competidor / Espectador (Solo consulta)</option>
-                  <option value="PRESIDENTE">Presidente ADTKDLP (Acceso Total)</option>
+                  <option value="ADMINISTRADOR">Administrador (Acceso Total)</option>
                 </select>
               </div>
 
@@ -682,7 +761,7 @@ export const AdminUsersClubsView: React.FC = () => {
                         onChange={(e) => actualizarRolUsuario(usr.id, e.target.value as RolUsuario)}
                         className="bg-slate-900 border border-slate-700 text-xs text-slate-200 rounded px-2 py-1 focus:outline-none"
                       >
-                        <option value="PRESIDENTE">Presidente</option>
+                        <option value="ADMINISTRADOR">Administrador</option>
                         <option value="INSTRUCTOR">Instructor</option>
                         <option value="ASISTENTE_TECNICO_JUEZ">Juez Tatami</option>
                         <option value="ASISTENTE_TECNICO_INSPECCION">Inspección/Pesaje</option>

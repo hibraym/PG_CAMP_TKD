@@ -19,9 +19,9 @@ export interface PermisoEdicionCongresillo {
 }
 
 const ETIQUETA_ESTADO_CAMPEONATO: Record<Campeonato['estado'], string> = {
-  CONVOCATORIA: 'Convocatoria',
   INSCRIPCIONES_ABIERTAS: 'Inscripciones Abiertas',
-  CONGRESILLO: 'Congresillo Técnico',
+  CONGRESILLO: 'Congresillo Kyorugui',
+  CONGRESILLO_POOMSAE: 'Congresillo de Poomsae',
   PESAJE: 'Pesaje Oficial',
   EN_CURSO: 'Evento en Curso',
   FINALIZADO: 'Finalizado',
@@ -39,7 +39,7 @@ function esIsoValida(iso?: string): iso is string {
 
 /**
  * Evalúa si el módulo de inscripción de atletas está habilitado:
- * 1) El campeonato debe estar ANTES del estado de Congresillo (CONVOCATORIA o INSCRIPCIONES_ABIERTAS, fase < 3).
+ * 1) El campeonato debe estar ANTES de las fases de Congresillo (INSCRIPCIONES_ABIERTAS, fase < 3).
  * 2) La fecha actual debe estar DENTRO del rango [fechaInicioInscripcion, fechaFinInscripcion].
  */
 export function evaluarHabilitacionInscripciones(
@@ -50,8 +50,7 @@ export function evaluarHabilitacionInscripciones(
   const inicio = campeonato.fechaInicioInscripcion;
   const fin = campeonato.fechaFinInscripcion;
 
-  const estadoPermitido =
-    campeonato.estado === 'CONVOCATORIA' || campeonato.estado === 'INSCRIPCIONES_ABIERTAS';
+  const estadoPermitido = campeonato.estado === 'INSCRIPCIONES_ABIERTAS';
   const fasePermitida = campeonato.faseActual === undefined || campeonato.faseActual < 3;
   const antesDeCongresillo = estadoPermitido && fasePermitida;
 
@@ -67,11 +66,11 @@ export function evaluarHabilitacionInscripciones(
       antesDeCongresillo: false,
       fechaHoy,
       titulo: enCongresillo
-        ? 'Fase de Congresillo Técnico (Nuevas Inscripciones Cerradas)'
-        : 'Inscripciones Cerradas (Etapa Posterior al Congresillo)',
+        ? `Fase de ${estadoTexto} (Nuevas Inscripciones Cerradas)`
+        : 'Inscripciones Cerradas (Etapa Posterior a Congresillo)',
       motivo: enCongresillo
-        ? 'El campeonato se encuentra en fase de Congresillo Técnico. Únicamente el Administrador puede adicionar, editar, eliminar atletas o cargar plantillas Excel en esta fase.'
-        : `El campeonato se encuentra en estado "${estadoTexto}". Las inscripciones solo están habilitadas antes del Congresillo Técnico.`,
+        ? `El campeonato se encuentra en fase de ${estadoTexto}. Únicamente el Administrador puede adicionar, editar, eliminar atletas o cargar plantillas Excel en esta fase.`
+        : `El campeonato se encuentra en estado "${estadoTexto}". Las inscripciones solo están habilitadas antes de las fases de Congresillo (Kyorugui / Poomsae).`,
     };
   }
 
@@ -115,31 +114,36 @@ export function evaluarHabilitacionInscripciones(
     antesDeCongresillo: true,
     fechaHoy,
     titulo: 'Inscripciones Habilitadas',
-    motivo: `Periodo activo del ${formatearFechaEs(inicio)} al ${formatearFechaEs(fin)} (previo al Congresillo Técnico).`,
+    motivo: `Periodo activo del ${formatearFechaEs(inicio)} al ${formatearFechaEs(fin)} (previo a las fases de Congresillo Kyorugui / Poomsae).`,
   };
 }
 
 /**
- * Determina si el campeonato está exactamente en la fase de Congresillo Técnico (Fase 3 / estado CONGRESILLO).
- * Nota: La Fase 4 (Cierre y Sorteo) comparte estado CONGRESILLO, pero ya tiene las inscripciones cerradas.
+ * Determina si el campeonato está exactamente en una fase de Congresillo:
+ * - Fase 3: Congresillo Kyorugui (estado CONGRESILLO)
+ * - Fase 4: Congresillo de Poomsae (estado CONGRESILLO_POOMSAE)
+ * Nota: La Fase 5 (Cierre y Sorteo) comparte estado CONGRESILLO, pero ya tiene las inscripciones cerradas.
  */
 export function esFaseCongresillo(campeonato: Campeonato): boolean {
-  return (
+  const enCongresilloKyorugui =
     campeonato.estado === 'CONGRESILLO' &&
-    (campeonato.faseActual === undefined || campeonato.faseActual === 3)
-  );
+    (campeonato.faseActual === undefined || campeonato.faseActual === 3);
+  const enCongresilloPoomsae =
+    campeonato.estado === 'CONGRESILLO_POOMSAE' &&
+    (campeonato.faseActual === undefined || campeonato.faseActual === 4);
+  return enCongresilloKyorugui || enCongresilloPoomsae;
 }
 
 /**
- * Regla de negocio: Únicamente el Administrador (PRESIDENTE) puede editar inscripciones de atletas
- * y exclusivamente durante la fase de Congresillo Técnico (Fase 3).
+ * Regla de negocio: Únicamente el Administrador puede editar inscripciones de atletas
+ * y exclusivamente durante las fases de Congresillo Kyorugui (Fase 3) o Congresillo de Poomsae (Fase 4).
  */
 export function evaluarPermisoEdicionCongresillo(
   campeonato: Campeonato,
   rol: RolUsuario
 ): PermisoEdicionCongresillo {
   const enCongresillo = esFaseCongresillo(campeonato);
-  const esAdmin = rol === 'PRESIDENTE';
+  const esAdmin = rol === 'ADMINISTRADOR';
   const estadoTexto = ETIQUETA_ESTADO_CAMPEONATO[campeonato.estado] || campeonato.estado;
 
   if (!enCongresillo) {
@@ -147,10 +151,10 @@ export function evaluarPermisoEdicionCongresillo(
       puedeEditar: false,
       enCongresillo: false,
       esAdmin,
-      titulo: 'Gestión de Congresillo Disponible Solo en Fase 3',
+      titulo: 'Gestión de Congresillo Disponible Solo en Fases 3 y 4',
       motivo: `El campeonato se encuentra en "${estadoTexto}"${
         campeonato.faseActual ? ` (Fase ${campeonato.faseActual})` : ''
-      }. Adicionar, editar, eliminar atletas o cargar plantillas en Congresillo solo está permitido durante la Fase 3 (Congresillo Técnico) y únicamente para el Administrador.`,
+      }. Adicionar, editar, eliminar atletas o cargar plantillas en Congresillo solo está permitido durante la Fase 3 (Congresillo Kyorugui) o Fase 4 (Congresillo de Poomsae) y únicamente para el Administrador.`,
     };
   }
 
@@ -159,9 +163,8 @@ export function evaluarPermisoEdicionCongresillo(
       puedeEditar: false,
       enCongresillo: true,
       esAdmin: false,
-      titulo: 'Gestión en Congresillo Restringida al Administrador',
-      motivo:
-        'Durante la fase de Congresillo Técnico, únicamente el Administrador (Presidente ADTKDLP) puede adicionar, editar, eliminar atletas o subir plantillas Excel. Tu acceso es de solo lectura.',
+      titulo: `Gestión en ${estadoTexto} Restringida al Administrador`,
+      motivo: `Durante la fase de ${estadoTexto}, únicamente el Administrador puede adicionar, editar, eliminar atletas o subir plantillas Excel. Tu acceso es de solo lectura.`,
     };
   }
 
@@ -169,8 +172,7 @@ export function evaluarPermisoEdicionCongresillo(
     puedeEditar: true,
     enCongresillo: true,
     esAdmin: true,
-    titulo: 'Modo Congresillo Técnico Habilitado (Exclusivo Administrador)',
-    motivo:
-      'Como Administrador en fase de Congresillo Técnico, puedes adicionar atletas, subir plantilla Excel seleccionando el club, editar datos/pesos o eliminar inscripciones.',
+    titulo: `Modo ${estadoTexto} Habilitado (Exclusivo Administrador)`,
+    motivo: `Como Administrador en fase de ${estadoTexto}, puedes adicionar atletas, subir plantilla Excel seleccionando el club, editar datos/pesos o eliminar inscripciones.`,
   };
 }

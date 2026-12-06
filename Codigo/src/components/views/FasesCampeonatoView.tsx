@@ -4,19 +4,35 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { FaseCampeonato, ConfiguracionAsignaciones, ModoInspeccion, Genero } from '@/types';
+import {
+  ClaveFaseCronograma,
+  FaseCampeonato,
+  ConfiguracionAsignaciones,
+  ModoInspeccion,
+  Genero,
+  Modalidad,
+  TOTAL_FASES_CAMPEONATO,
+} from '@/types';
+import {
+  detectarPlataformaReunion,
+  formatearRangoFaseResumen,
+  normalizarUrlReunion,
+  obtenerCronogramaDesdeCampeonato,
+} from '@/lib/cronogramaFases';
 import CronogramaTimeline from '@/components/ui/CronogramaTimeline';
 import { EditarInscripcionModal } from '@/components/views/EditarInscripcionModal';
 import { ExcelImportPanel } from '@/components/views/ExcelImportPanel';
 import DatePickerCalendar from '@/components/ui/DatePickerCalendar';
 import { evaluarPermisoEdicionCongresillo } from '@/lib/inscripcionValidation';
 import {
+  calcularEdadAlEvento,
   clasificarCompetidor,
   GRADOS_CINTURON_POR_CATEGORIA,
 } from '@/core/rules/classificationEngine';
 import {
   agruparAtletasPorCategoria,
   BADGE_GRADO_ESTILO,
+  detectarModalidadInscripcion,
 } from '@/lib/agruparPorCategoria';
 import {
   Flag,
@@ -46,6 +62,8 @@ import {
   Trash2,
   FileSpreadsheet,
   Sparkles,
+  Video,
+  Copy,
 } from 'lucide-react';
 
 interface DefinicionFase {
@@ -58,6 +76,7 @@ interface DefinicionFase {
   colorBadge: string;
   colorActivo: string;
   actividades: string[];
+  claveCronograma?: ClaveFaseCronograma;
 }
 
 const FASES_CAMPEONATO: DefinicionFase[] = [
@@ -67,13 +86,13 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
     titulo: '1ra Fase: Creación del Campeonato',
     subtitulo: 'Configuración institucional, sede, categorías y clubes',
     descripcion:
-      'Apertura oficial del campeonato departamental: definición de sede, fechas de convocatoria, cantidad de tatamis, categorías reglamentarias WT y afiliación de clubes.',
+      'Apertura oficial del campeonato departamental: definición de sede, cronograma de fechas y horarios, cantidad de tatamis, categorías reglamentarias WT y afiliación de clubes.',
     icono: Trophy,
     colorBadge: 'text-amber-300 bg-amber-500/15 border-amber-400/35',
     colorActivo: 'from-amber-500 to-orange-600',
     actividades: [
-      'Definir nombre oficial, fecha, sede y número de áreas (tatamis)',
-      'Configurar o migrar categorías reglamentarias en Cloud Firestore',
+      'Definir nombre oficial, cronograma con fecha/hora de inicio y fin, sede y número de áreas (tatamis)',
+      'Aplicar las categorías reglamentarias WT / FBT directamente desde el motor de reglas',
       'Registrar municipios, clubes afiliados y cuentas de entrenadores',
     ],
   },
@@ -87,6 +106,7 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
     icono: UserPlus,
     colorBadge: 'text-sky-300 bg-sky-500/15 border-sky-400/35',
     colorActivo: 'from-sky-500 to-blue-600',
+    claveCronograma: 'inscripciones',
     actividades: [
       'Habilitar el registro de atletas a todos los clubes afiliados',
       'Clasificación automática en Fomento, Inicial, Intermedio y Avanzado',
@@ -95,24 +115,42 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
   },
   {
     numero: 3,
-    tituloCorto: 'Congresillo',
-    titulo: '3ra Fase: Congresillo Técnico',
-    subtitulo: 'Ajuste de inscripciones y corrección de pesos',
+    tituloCorto: 'Cong. Kyorugui',
+    titulo: '3ra Fase: Congresillo Kyorugui',
+    subtitulo: 'Ajuste de inscripciones de combate y corrección de pesos',
     descripcion:
-      'Reunión técnica previa con entrenadores y delegados para revisar nóminas, corregir pesos declarados, reubicar categorías y subsanar observaciones antes del cierre definitivo.',
+      'Reunión técnica de Kyorugui con entrenadores y delegados para revisar nóminas de combate, corregir pesos declarados, reubicar divisiones de peso y subsanar observaciones.',
     icono: SlidersHorizontal,
     colorBadge: 'text-indigo-300 bg-indigo-500/15 border-indigo-400/35',
     colorActivo: 'from-indigo-500 to-violet-600',
+    claveCronograma: 'congresilloKyorugui',
     actividades: [
-      'Revisar listados de inscritos por club y división reglamentaria',
+      'Revisar listados de inscritos de Kyorugui por club y división reglamentaria',
       'Corregir pesos declarados y recalcular automáticamente la categoría',
       'Validar observaciones pendientes previo al cierre de inscripciones',
     ],
   },
   {
     numero: 4,
+    tituloCorto: 'Cong. Poomsae',
+    titulo: '4ta Fase: Congresillo de Poomsae',
+    subtitulo: 'Revisión de nóminas, grados, categorías y formas de Poomsae',
+    descripcion:
+      'Reunión técnica específica de Poomsae con delegados y entrenadores para validar inscripciones de formas, verificar rangos de edad, categorías de grado y conformar el orden de presentación.',
+    icono: Sparkles,
+    colorBadge: 'text-fuchsia-300 bg-fuchsia-500/15 border-fuchsia-400/35',
+    colorActivo: 'from-fuchsia-500 to-purple-600',
+    claveCronograma: 'congresilloPoomsae',
+    actividades: [
+      'Verificar nóminas de atletas inscritos en modalidad Poomsae por edad y grado',
+      'Subsanar altas, cambios de grado o correcciones exclusivas del Administrador',
+      'Confirmar categorías oficiales y secuencia de presentación de Poomsae',
+    ],
+  },
+  {
+    numero: 5,
     tituloCorto: 'Cierre y Sorteo',
-    titulo: '4ta Fase: Cierre de Inscripciones y Sorteo de Llaves',
+    titulo: '5ta Fase: Cierre de Inscripciones y Sorteo de Llaves',
     subtitulo: 'Bloqueo de registros y generación oficial de llaves WT',
     descripcion:
       'Se cierran oficialmente las inscripciones para todos los clubes y se ejecuta el algoritmo de sorteo de llaves de eliminación directa con distribución de byes y protección de compañeros de club.',
@@ -126,15 +164,16 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
     ],
   },
   {
-    numero: 5,
+    numero: 6,
     tituloCorto: 'Pesaje y Docs',
-    titulo: '5ta Fase: Pesaje y Recepción de Documentos',
+    titulo: '6ta Fase: Pesaje y Recepción de Documentos',
     subtitulo: 'Báscula oficial y acreditación documental',
     descripcion:
       'Control oficial de peso en báscula según la división reglamentaria y recepción de documentos obligatorios (C.I., certificado de grado y carta de deslinde firmada).',
     icono: Scale,
     colorBadge: 'text-teal-300 bg-teal-500/15 border-teal-400/35',
     colorActivo: 'from-teal-500 to-emerald-600',
+    claveCronograma: 'pesaje',
     actividades: [
       'Registro oficial de peso en báscula por el Asistente de Inspección',
       'Verificación de Carnet de Identidad, certificado de grado y carta de deslinde',
@@ -142,9 +181,9 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
     ],
   },
   {
-    numero: 6,
+    numero: 7,
     tituloCorto: 'Áreas y Personal',
-    titulo: '6ta Fase: Asignación de Áreas, Horarios y Asistentes',
+    titulo: '7ma Fase: Asignación de Áreas, Horarios y Asistentes',
     subtitulo: 'Tatamis, cronograma, jueces por área e inspección global o por área',
     descripcion:
       'Organización operativa previa al inicio: asignación de áreas de competencia y horarios estimados, designación de asistentes técnicos (jueces) por tatami y configuración de inspección de equipos (global o por área).',
@@ -158,15 +197,16 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
     ],
   },
   {
-    numero: 7,
+    numero: 8,
     tituloCorto: 'Desarrollo',
-    titulo: '7ma Fase: Desarrollo del Campeonato',
+    titulo: '8va Fase: Desarrollo del Campeonato',
     subtitulo: 'Combates en vivo, marcadores y control de protección',
     descripcion:
       'Jornada oficial en curso: inspección previa de equipos de protección obligatorios, pantalla de llamados por tatami, marcador digital en mesa de juez y avance automático en llaves.',
     icono: Swords,
     colorBadge: 'text-rose-300 bg-rose-500/15 border-rose-400/35',
     colorActivo: 'from-rose-500 to-red-600',
+    claveCronograma: 'evento',
     actividades: [
       'Verificación de equipos de protección (casco, peto, bucal, guantes, espinilleras, empeineras)',
       'Control de puntajes y declaración de ganadores en Mesa de Juez',
@@ -174,9 +214,9 @@ const FASES_CAMPEONATO: DefinicionFase[] = [
     ],
   },
   {
-    numero: 8,
+    numero: 9,
     tituloCorto: 'Resultados',
-    titulo: '8va Fase: Informe de Resultados',
+    titulo: '9na Fase: Informe de Resultados',
     subtitulo: 'Medallero final, ranking de clubes y reportes oficiales',
     descripcion:
       'Cierre del campeonato con emisión de reportes finales: medallero de oro, plata y bronce, ranking general por clubes (15 / 7 / 3 pts) y llaves oficiales completas listas para impresión.',
@@ -217,9 +257,10 @@ export const FasesCampeonatoView: React.FC = () => {
     setVistaActiva,
   } = useChampionship();
 
-  const esAdmin = usuarioActual.rol === 'PRESIDENTE';
+  const esAdmin = usuarioActual.rol === 'ADMINISTRADOR';
   const faseActual: FaseCampeonato = campeonato.faseActual ?? 1;
   const permisoEdicionCongresillo = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+  const cronogramaCampeonato = obtenerCronogramaDesdeCampeonato(campeonato);
 
   // Fase seleccionada para visualizar detalles (sincroniza inicialmente con la fase activa)
   const [faseVista, setFaseVista] = useState<FaseCampeonato>(faseActual);
@@ -243,19 +284,57 @@ export const FasesCampeonatoView: React.FC = () => {
   const [nuevoPesoInput, setNuevoPesoInput] = useState('51.5');
   const [nuevoCi, setNuevoCi] = useState('');
   const [nuevoEmail, setNuevoEmail] = useState('');
+  const [nuevoIncluyeKyorugui, setNuevoIncluyeKyorugui] = useState(true);
+  const [nuevoIncluyePoomsae, setNuevoIncluyePoomsae] = useState(false);
+
+  useEffect(() => {
+    if (faseVista === 4) {
+      setNuevoIncluyeKyorugui(false);
+      setNuevoIncluyePoomsae(true);
+      setNuevoPesoInput('');
+    } else if (faseVista === 3) {
+      setNuevoIncluyeKyorugui(true);
+      setNuevoIncluyePoomsae(false);
+    }
+  }, [faseVista]);
 
   const clubCongresilloEfectivoId = clubCongresilloId || clubes[0]?.id || '';
   const clubCongresilloActual = clubes.find((c) => c.id === clubCongresilloEfectivoId);
+  const modalidadesNuevoCongresillo: Modalidad[] = [
+    ...(nuevoIncluyeKyorugui ? (['KYORUGUI'] as Modalidad[]) : []),
+    ...(nuevoIncluyePoomsae ? (['POOMSAE'] as Modalidad[]) : []),
+  ];
 
   const nuevoPesoNumerico = parseFloat(nuevoPesoInput.replace(',', '.'));
-  const clasificacionNuevoCongresillo = clasificarCompetidor({
-    fechaNacimiento: nuevaFechaNac,
-    pesoKg: Number.isFinite(nuevoPesoNumerico) ? nuevoPesoNumerico : 0,
-    gradoCinturon: nuevoGrado,
-    genero: nuevoGenero,
-    modalidad: 'KYORUGUI',
-    fechaEvento: campeonato.fecha,
-  });
+  const nuevoPesoValido = Number.isFinite(nuevoPesoNumerico) && nuevoPesoNumerico > 0 ? nuevoPesoNumerico : 0;
+
+  const clasificacionNuevoKyorugui = nuevoIncluyeKyorugui
+    ? clasificarCompetidor({
+        fechaNacimiento: nuevaFechaNac,
+        pesoKg: nuevoPesoValido,
+        gradoCinturon: nuevoGrado,
+        genero: nuevoGenero,
+        modalidad: 'KYORUGUI',
+        fechaEvento: campeonato.fecha,
+      })
+    : null;
+
+  const clasificacionNuevoPoomsae = nuevoIncluyePoomsae
+    ? clasificarCompetidor({
+        fechaNacimiento: nuevaFechaNac,
+        pesoKg: nuevoPesoValido,
+        gradoCinturon: nuevoGrado,
+        genero: nuevoGenero,
+        modalidad: 'POOMSAE',
+        fechaEvento: campeonato.fecha,
+      })
+    : null;
+
+  const clasificacionNuevoCongresillo = clasificacionNuevoKyorugui || clasificacionNuevoPoomsae;
+  const nuevoCongresilloValido =
+    modalidadesNuevoCongresillo.length > 0 &&
+    (!nuevoIncluyeKyorugui || Boolean(clasificacionNuevoKyorugui?.valido)) &&
+    (!nuevoIncluyePoomsae || Boolean(clasificacionNuevoPoomsae?.valido));
 
   const inscripcionEnEdicion = inscripcionEditandoId
     ? inscripciones.find((i) => i.id === inscripcionEditandoId) || null
@@ -289,15 +368,15 @@ export const FasesCampeonatoView: React.FC = () => {
   const infoFaseVista = FASES_CAMPEONATO.find((f) => f.numero === faseVista) || FASES_CAMPEONATO[0];
   const IconoVista = infoFaseVista.icono;
 
-  const progresoPorcentaje = Math.round((faseActual / 8) * 100);
+  const progresoPorcentaje = Math.round((faseActual / TOTAL_FASES_CAMPEONATO) * 100);
   const tatamis = Array.from({ length: campeonato.numeroTatamis || 3 }, (_, idx) => idx + 1);
 
   // Personal técnico elegible para Fase 6
   const juecesDisponibles = usuarios.filter(
-    (u) => u.rol === 'ASISTENTE_TECNICO_JUEZ' || u.rol === 'PRESIDENTE'
+    (u) => u.rol === 'ASISTENTE_TECNICO_JUEZ' || u.rol === 'ADMINISTRADOR'
   );
   const inspectoresDisponibles = usuarios.filter(
-    (u) => u.rol === 'ASISTENTE_TECNICO_INSPECCION' || u.rol === 'PRESIDENTE'
+    (u) => u.rol === 'ASISTENTE_TECNICO_INSPECCION' || u.rol === 'ADMINISTRADOR'
   );
 
   // Métricas en vivo del campeonato
@@ -362,6 +441,13 @@ export const FasesCampeonatoView: React.FC = () => {
       });
       return;
     }
+    if (modalidadesNuevoCongresillo.length === 0) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'Seleccione al menos una modalidad (Kyorugui y/o Poomsae) para adicionar al atleta.',
+      });
+      return;
+    }
     const nombreCompleto = [nuevoPrimerNombre.trim(), nuevoSegundoNombre.trim()]
       .filter(Boolean)
       .join(' ');
@@ -379,11 +465,13 @@ export const FasesCampeonatoView: React.FC = () => {
       ci: nuevoCi.trim() || undefined,
       email: nuevoEmail.trim() || undefined,
       fechaNacimiento: nuevaFechaNac,
-      edad: clasificacionNuevoCongresillo.edadCalculada,
+      edad: clasificacionNuevoCongresillo?.edadCalculada,
       genero: nuevoGenero,
       gradoCinturon: nuevoGrado,
-      pesoDeclaradoKg: Number.isFinite(nuevoPesoNumerico) ? nuevoPesoNumerico : 0,
+      pesoDeclaradoKg: nuevoPesoValido,
       clubId: clubCongresilloEfectivoId,
+      modalidad: modalidadesNuevoCongresillo[0],
+      modalidades: modalidadesNuevoCongresillo,
     });
     setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
     if (res.exito) {
@@ -410,26 +498,33 @@ export const FasesCampeonatoView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-sky-300 text-xs font-bold">
                 <Flag className="w-3.5 h-3.5" />
-                <span>Fase Oficial Actual: {faseActual} de 8</span>
+                <span>Fase Oficial Actual: {faseActual} de {TOTAL_FASES_CAMPEONATO}</span>
               </span>
               <span
                 className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
-                  faseActual >= 4
+                  faseActual >= 5
                     ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
-                    : faseActual === 3
-                      ? 'bg-indigo-500/15 border-indigo-400/35 text-indigo-300'
-                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    : faseActual === 4
+                      ? 'bg-fuchsia-500/15 border-fuchsia-400/35 text-fuchsia-300'
+                      : faseActual === 3
+                        ? 'bg-indigo-500/15 border-indigo-400/35 text-indigo-300'
+                        : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
                 }`}
               >
-                {faseActual >= 4 ? (
+                {faseActual >= 5 ? (
                   <>
                     <Lock className="w-3 h-3" />
                     <span>Inscripciones Cerradas</span>
                   </>
+                ) : faseActual === 4 ? (
+                  <>
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>Congresillo Poomsae • Edición Solo Admin</span>
+                  </>
                 ) : faseActual === 3 ? (
                   <>
                     <ShieldCheck className="w-3 h-3" />
-                    <span>Congresillo • Edición Solo Admin</span>
+                    <span>Congresillo Kyorugui • Edición Solo Admin</span>
                   </>
                 ) : (
                   <>
@@ -463,11 +558,11 @@ export const FasesCampeonatoView: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={faseActual >= 8}
+                disabled={faseActual >= TOTAL_FASES_CAMPEONATO}
                 onClick={() => handleCambiarFase((faseActual + 1) as FaseCampeonato)}
                 className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold transition shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <span>Avanzar a Fase {Math.min(8, faseActual + 1)}</span>
+                <span>Avanzar a Fase {Math.min(TOTAL_FASES_CAMPEONATO, faseActual + 1)}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -511,23 +606,26 @@ export const FasesCampeonatoView: React.FC = () => {
       <CronogramaTimeline
         compact
         titulo="Línea de Tiempo del Cronograma Oficial"
-        subtitulo="Progreso automático sincronizado en línea con Cloud Firestore según la fase y el estado actual."
+        subtitulo="Progreso automático ordenado cronológicamente y sincronizado en línea con Cloud Firestore."
         estado={campeonato.estado}
         sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
         actualizadoEn={campeonato.actualizadoEn}
         fechas={{
-          fechaConvocatoria: campeonato.fechaConvocatoria,
           fechaInicioInscripcion: campeonato.fechaInicioInscripcion,
           fechaFinInscripcion: campeonato.fechaFinInscripcion,
           fechaCongresillo: campeonato.fechaCongresillo,
+          fechaCongresilloPoomsae: campeonato.fechaCongresilloPoomsae,
+          linkCongresilloKyorugui: campeonato.linkCongresilloKyorugui,
+          linkCongresilloPoomsae: campeonato.linkCongresilloPoomsae,
           fechaPesaje: campeonato.fechaPesaje,
           fecha: campeonato.fecha,
           fechaFinEvento: campeonato.fechaFinEvento,
+          cronogramaFases: campeonato.cronogramaFases,
         }}
       />
 
-      {/* Selector Visual de las 8 Fases (Responsivo: Grid 2 cols en móvil, 4 en tablet, 8 en escritorio) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+      {/* Selector Visual de las 9 Fases (Responsivo: Grid 2 cols en móvil, 3 en tablet, 9 en escritorio) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
         {FASES_CAMPEONATO.map((fase) => {
           const Icon = fase.icono;
           const completada = fase.numero < faseActual;
@@ -583,6 +681,11 @@ export const FasesCampeonatoView: React.FC = () => {
                 <strong className="text-xs font-extrabold text-white block leading-tight mt-0.5">
                   {fase.tituloCorto}
                 </strong>
+                {fase.claveCronograma && (
+                  <span className="text-[9px] font-mono text-slate-400 block mt-1 leading-tight truncate">
+                    {formatearRangoFaseResumen(cronogramaCampeonato[fase.claveCronograma])}
+                  </span>
+                )}
               </div>
 
               {esActual && (
@@ -623,6 +726,17 @@ export const FasesCampeonatoView: React.FC = () => {
               <h3 className="text-xl sm:text-2xl font-black text-white mt-1">
                 {infoFaseVista.titulo}
               </h3>
+              {infoFaseVista.claveCronograma && (
+                <div className="mt-1.5 inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-sky-300">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>
+                    Programado:{' '}
+                    <strong className="text-white">
+                      {formatearRangoFaseResumen(cronogramaCampeonato[infoFaseVista.claveCronograma])}
+                    </strong>
+                  </span>
+                </div>
+              )}
               <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
                 {infoFaseVista.descripcion}
               </p>
@@ -691,8 +805,8 @@ export const FasesCampeonatoView: React.FC = () => {
                     <span>Configurar Campeonato</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
-                  <Link href="/gestion/categorias" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
-                    <span>Administrar Categorías (Firestore)</span>
+                  <Link href="/gestion/competidores" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
+                    <span>Ver Competidores por Categorías WT</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
                 </div>
@@ -721,17 +835,156 @@ export const FasesCampeonatoView: React.FC = () => {
             {faseVista === 3 && (
               <div className="space-y-3 text-xs">
                 <p className="text-slate-300 leading-relaxed">
-                  Total de inscripciones listas para revisión en Congresillo:{' '}
-                  <strong className="text-white">{inscripciones.length}</strong>. Usa el panel inferior para corregir pesos y recalcular categorías al instante.
+                  Inscripciones de <strong className="text-indigo-300">Kyorugui</strong> listas para revisión:{' '}
+                  <strong className="text-white">
+                    {inscripciones.filter((i) => detectarModalidadInscripcion(i.categoriaId) === 'KYORUGUI').length}
+                  </strong>
+                  . Usa el panel inferior para corregir pesos y recalcular categorías al instante.
                 </p>
-                <Link href="/gestion/inscripciones" className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center justify-between">
-                  <span>Abrir Módulo de Inscripciones</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </Link>
+                {(() => {
+                  const linkK = normalizarUrlReunion(campeonato.linkCongresilloKyorugui);
+                  const platK = detectarPlataformaReunion(linkK);
+                  return linkK ? (
+                    <div className="p-3 rounded-xl bg-indigo-950/40 border border-indigo-700/50 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300 flex items-center space-x-1">
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Link de reunión • Congresillo Kyorugui</span>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={linkK}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`flex-1 py-2 px-3 rounded-lg text-white font-bold flex items-center justify-center space-x-1.5 transition ${
+                            platK === 'MEET'
+                              ? 'bg-emerald-600 hover:bg-emerald-500'
+                              : platK === 'ZOOM'
+                                ? 'bg-sky-600 hover:bg-sky-500'
+                                : 'bg-indigo-600 hover:bg-indigo-500'
+                          }`}
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Abrir link de reunión</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(linkK);
+                            setMensaje({
+                              tipo: 'ok',
+                              texto: 'Link de reunión del Congresillo Kyorugui copiado al portapapeles.',
+                            });
+                          }}
+                          className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition"
+                          title="Copiar link de reunión"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
+                      Sin link de reunión asignado aún para Congresillo Kyorugui. Configúralo en{' '}
+                      <Link href="/gestion/campeonato" className="text-indigo-300 underline font-semibold">
+                        Gestión → Campeonato
+                      </Link>
+                      .
+                    </div>
+                  );
+                })()}
+                <div className="flex flex-col gap-2">
+                  <Link href="/gestion/competidores" className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center justify-between">
+                    <span>Competidores por Categorías y Ajustes</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link href="/gestion/inscripciones" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
+                    <span>Abrir Módulo de Inscripciones</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             )}
 
             {faseVista === 4 && (
+              <div className="space-y-3 text-xs">
+                <p className="text-slate-300 leading-relaxed">
+                  Revisión técnica exclusiva de <strong className="text-fuchsia-300">Congresillo de Poomsae</strong>. Atletas inscritos en Poomsae:{' '}
+                  <strong className="text-fuchsia-300">
+                    {inscripciones.filter((i) => detectarModalidadInscripcion(i.categoriaId) === 'POOMSAE').length}
+                  </strong>
+                  .
+                </p>
+                {(() => {
+                  const linkP = normalizarUrlReunion(campeonato.linkCongresilloPoomsae);
+                  const platP = detectarPlataformaReunion(linkP);
+                  return linkP ? (
+                    <div className="p-3 rounded-xl bg-fuchsia-950/35 border border-fuchsia-700/50 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-fuchsia-300 flex items-center space-x-1">
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Link de reunión • Congresillo de Poomsae</span>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={linkP}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`flex-1 py-2 px-3 rounded-lg text-white font-bold flex items-center justify-center space-x-1.5 transition ${
+                            platP === 'MEET'
+                              ? 'bg-emerald-600 hover:bg-emerald-500'
+                              : platP === 'ZOOM'
+                                ? 'bg-sky-600 hover:bg-sky-500'
+                                : 'bg-fuchsia-600 hover:bg-fuchsia-500'
+                          }`}
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Abrir link de reunión</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(linkP);
+                            setMensaje({
+                              tipo: 'ok',
+                              texto: 'Link de reunión del Congresillo de Poomsae copiado al portapapeles.',
+                            });
+                          }}
+                          className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition"
+                          title="Copiar link de reunión"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
+                      Sin link de reunión asignado aún para Congresillo de Poomsae. Configúralo en{' '}
+                      <Link href="/gestion/campeonato" className="text-fuchsia-300 underline font-semibold">
+                        Gestión → Campeonato
+                      </Link>
+                      .
+                    </div>
+                  );
+                })()}
+                <div className="flex flex-col gap-2">
+                  <Link href="/gestion/competidores" className="w-full py-2.5 px-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold flex items-center justify-between">
+                    <span>Competidores por Categorías y Sorteo de Formas</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link href="/gestion/inscripciones" className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center justify-between">
+                    <span>Abrir Módulo de Inscripciones</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {faseVista === 5 && (
               <div className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
@@ -750,7 +1003,7 @@ export const FasesCampeonatoView: React.FC = () => {
               </div>
             )}
 
-            {faseVista === 5 && (
+            {faseVista === 6 && (
               <div className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
@@ -771,7 +1024,7 @@ export const FasesCampeonatoView: React.FC = () => {
               </div>
             )}
 
-            {faseVista === 6 && (
+            {faseVista === 7 && (
               <div className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
@@ -792,7 +1045,7 @@ export const FasesCampeonatoView: React.FC = () => {
               </div>
             )}
 
-            {faseVista === 7 && (
+            {faseVista === 8 && (
               <div className="space-y-3 text-xs">
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
@@ -825,7 +1078,7 @@ export const FasesCampeonatoView: React.FC = () => {
               </div>
             )}
 
-            {faseVista === 8 && (
+            {faseVista === 9 && (
               <div className="space-y-3 text-xs">
                 <div className="bg-slate-900 border border-slate-800 rounded-lg p-3 flex items-center justify-between">
                   <div>
@@ -856,17 +1109,27 @@ export const FasesCampeonatoView: React.FC = () => {
           </div>
         </div>
 
-        {/* PANEL INTERACTIVO ESPECIAL FASE 3: CONGRESILLO TÉCNICO (Corrección rápida de pesos) */}
-        {faseVista === 3 && (
+        {/* PANEL INTERACTIVO ESPECIAL FASES 3 Y 4: CONGRESILLO KYORUGUI Y CONGRESILLO DE POOMSAE */}
+        {(faseVista === 3 || faseVista === 4) && (
           <div className="pt-5 border-t border-slate-800 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h4 className="text-base font-black text-white flex items-center space-x-2">
-                  <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
-                  <span>Mesa de Congresillo: Gestión de Atletas, Plantillas Excel y Pesos</span>
+                  {faseVista === 4 ? (
+                    <Sparkles className="w-4 h-4 text-fuchsia-400" />
+                  ) : (
+                    <SlidersHorizontal className="w-4 h-4 text-indigo-400" />
+                  )}
+                  <span>
+                    {faseVista === 4
+                      ? 'Mesa de Congresillo de Poomsae: Gestión de Atletas, Grados y Categorías'
+                      : 'Mesa de Congresillo Kyorugui: Gestión de Atletas, Plantillas Excel y Pesos'}
+                  </span>
                 </h4>
                 <p className="text-xs text-slate-400">
-                  Únicamente el Administrador puede adicionar o eliminar atletas, subir plantillas Excel de un club seleccionado y editar inscripciones durante la Fase 3 (Congresillo Técnico).
+                  {faseVista === 4
+                    ? 'Únicamente el Administrador puede adicionar o eliminar atletas, subir plantillas Excel y editar inscripciones durante la Fase 4 (Congresillo de Poomsae).'
+                    : 'Únicamente el Administrador puede adicionar o eliminar atletas, subir plantillas Excel de un club seleccionado y editar inscripciones durante la Fase 3 (Congresillo Kyorugui).'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -952,7 +1215,11 @@ export const FasesCampeonatoView: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                   <div className="flex items-center space-x-2 font-bold text-white text-sm">
                     <UserPlus className="w-4 h-4 text-blue-400" />
-                    <span>Adicionar Atleta en Congresillo Técnico</span>
+                    <span>
+                      {faseVista === 4
+                        ? 'Adicionar Atleta en Congresillo de Poomsae'
+                        : 'Adicionar Atleta en Congresillo Kyorugui'}
+                    </span>
                   </div>
                   <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700">
                     Exclusivo Administrador
@@ -1016,26 +1283,44 @@ export const FasesCampeonatoView: React.FC = () => {
                       className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                     />
                   </div>
-                  <div>
-                    <label className="block text-slate-300 font-semibold mb-1">Fecha de Nacimiento *</label>
-                    <DatePickerCalendar
-                      required
-                      value={nuevaFechaNac}
-                      onChange={setNuevaFechaNac}
-                      minYear={1940}
-                      maxYear={new Date().getFullYear()}
-                      ariaLabel="Fecha de Nacimiento"
-                    />
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <label className="block text-slate-300 font-semibold mb-1">Fecha de Nacimiento *</label>
+                      <DatePickerCalendar
+                        required
+                        value={nuevaFechaNac}
+                        onChange={setNuevaFechaNac}
+                        minYear={1940}
+                        maxYear={Math.max(
+                          new Date().getFullYear(),
+                          Number(campeonato.fecha.slice(0, 4)) || new Date().getFullYear()
+                        )}
+                        ariaLabel="Fecha de Nacimiento"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1" title={`Calculada al inicio del evento (${campeonato.fecha})`}>
+                        Edad (Inicio)
+                      </label>
+                      <div className="w-full bg-emerald-950/50 border border-emerald-800/70 rounded-lg px-2 py-2 text-emerald-300 font-bold text-center">
+                        {nuevaFechaNac && clasificacionNuevoCongresillo
+                          ? `${clasificacionNuevoCongresillo.edadCalculada} años`
+                          : '--'}
+                      </div>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-slate-300 font-semibold mb-1">Peso (Kg) *</label>
+                      <label className="block text-slate-300 font-semibold mb-1">
+                        {nuevoIncluyeKyorugui ? 'Peso (Kg) *' : 'Peso (Kg) (Opcional)'}
+                      </label>
                       <input
                         type="number"
                         step="0.1"
-                        min={10}
+                        min={nuevoIncluyeKyorugui ? 10 : 0}
                         max={200}
-                        required
+                        required={nuevoIncluyeKyorugui}
+                        placeholder={nuevoIncluyeKyorugui ? 'Ej. 51.5' : 'No obligatorio en Poomsae'}
                         value={nuevoPesoInput}
                         onChange={(e) => setNuevoPesoInput(e.target.value)}
                         className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
@@ -1102,17 +1387,81 @@ export const FasesCampeonatoView: React.FC = () => {
                       className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                     />
                   </div>
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="block text-slate-300 font-semibold mb-1.5">
+                      Modalidad de Competencia * (puede marcar una o ambas)
+                    </label>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label
+                        className={`inline-flex items-center space-x-2 px-3 py-2 rounded-lg border cursor-pointer transition select-none ${
+                          nuevoIncluyeKyorugui
+                            ? 'bg-blue-950/40 border-blue-500 text-white'
+                            : 'bg-slate-900 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={nuevoIncluyeKyorugui}
+                          onChange={(e) => setNuevoIncluyeKyorugui(e.target.checked)}
+                          className="rounded border-slate-600 bg-slate-950 text-blue-500 focus:ring-blue-500"
+                        />
+                        <span className="font-bold text-xs">Kyorugui (Combate)</span>
+                      </label>
+                      <label
+                        className={`inline-flex items-center space-x-2 px-3 py-2 rounded-lg border cursor-pointer transition select-none ${
+                          nuevoIncluyePoomsae
+                            ? 'bg-fuchsia-950/40 border-fuchsia-500 text-white'
+                            : 'bg-slate-900 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={nuevoIncluyePoomsae}
+                          onChange={(e) => setNuevoIncluyePoomsae(e.target.checked)}
+                          className="rounded border-slate-600 bg-slate-950 text-fuchsia-500 focus:ring-fuchsia-500"
+                        />
+                        <span className="font-bold text-xs">Poomsae (Formas)</span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900 border border-indigo-900/60 rounded-xl p-3">
-                  <div>
+                  <div className="space-y-1">
                     <div className="flex items-center space-x-1.5 text-[11px] font-bold text-amber-400">
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Clasificación Automática ({clasificacionNuevoCongresillo.edadCalculada} años)</span>
+                      <span>
+                        Clasificación Automática (
+                        {clasificacionNuevoCongresillo
+                          ? `${clasificacionNuevoCongresillo.edadCalculada} años`
+                          : '--'}{' '}
+                        al inicio del evento: {campeonato.fecha})
+                      </span>
                     </div>
-                    <p className="text-white font-semibold text-xs">
-                      {clasificacionNuevoCongresillo.descripcionCategoria}
-                    </p>
+                    {modalidadesNuevoCongresillo.length === 0 ? (
+                      <p className="text-red-400 font-semibold text-xs">
+                        Marque Kyorugui y/o Poomsae para calcular la categoría.
+                      </p>
+                    ) : (
+                      <div className="space-y-0.5 text-xs">
+                        {clasificacionNuevoKyorugui && (
+                          <p className={clasificacionNuevoKyorugui.valido ? 'text-white font-semibold' : 'text-red-400 font-semibold'}>
+                            <span className="text-blue-300 font-bold mr-1">Kyorugui:</span>
+                            {clasificacionNuevoKyorugui.valido
+                              ? clasificacionNuevoKyorugui.descripcionCategoria
+                              : clasificacionNuevoKyorugui.observaciones.join(', ')}
+                          </p>
+                        )}
+                        {clasificacionNuevoPoomsae && (
+                          <p className={clasificacionNuevoPoomsae.valido ? 'text-white font-semibold' : 'text-red-400 font-semibold'}>
+                            <span className="text-fuchsia-300 font-bold mr-1">Poomsae:</span>
+                            {clasificacionNuevoPoomsae.valido
+                              ? clasificacionNuevoPoomsae.descripcionCategoria
+                              : clasificacionNuevoPoomsae.observaciones.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -1124,7 +1473,7 @@ export const FasesCampeonatoView: React.FC = () => {
                     </button>
                     <button
                       type="submit"
-                      disabled={!clasificacionNuevoCongresillo.valido}
+                      disabled={!nuevoCongresilloValido}
                       className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold shadow"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
@@ -1137,16 +1486,24 @@ export const FasesCampeonatoView: React.FC = () => {
 
             <div className="space-y-3">
               {(() => {
+                const esCongresilloPoomsae = faseVista === 4;
+                const modalidadEsperada: Modalidad = esCongresilloPoomsae ? 'POOMSAE' : 'KYORUGUI';
+
                 const inscripcionesFiltradas = inscripciones.filter((insc) => {
+                  if (detectarModalidadInscripcion(insc.categoriaId) !== modalidadEsperada) {
+                    return false;
+                  }
                   const at = competidores.find((c) => c.id === insc.competidorId);
                   const cl = clubes.find((c) => c.id === insc.clubId);
                   if (!at) return false;
-                  const q = busquedaCongresillo.toLowerCase();
+                  const q = busquedaCongresillo.trim().toLowerCase();
+                  if (!q) return true;
                   return (
                     at.nombre.toLowerCase().includes(q) ||
                     at.apellidos.toLowerCase().includes(q) ||
                     (cl?.nombre.toLowerCase().includes(q) ?? false) ||
-                    insc.categoriaId.toLowerCase().includes(q)
+                    insc.categoriaId.toLowerCase().includes(q) ||
+                    at.gradoCinturon.toLowerCase().includes(q)
                   );
                 });
 
@@ -1159,8 +1516,19 @@ export const FasesCampeonatoView: React.FC = () => {
 
                 if (gruposCongresillo.length === 0) {
                   return (
-                    <div className="text-center py-6 text-xs text-slate-500 bg-slate-950 border border-slate-800 rounded-xl">
-                      No se encontraron competidores que coincidan con la búsqueda.
+                    <div className="text-center py-6 text-xs text-slate-400 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
+                      <p className="font-semibold text-slate-300">
+                        {busquedaCongresillo.trim()
+                          ? `No se encontraron atletas de ${esCongresilloPoomsae ? 'Poomsae' : 'Kyorugui'} que coincidan con la búsqueda.`
+                          : esCongresilloPoomsae
+                            ? 'Aún no hay atletas inscritos en la modalidad Poomsae.'
+                            : 'Aún no hay atletas inscritos en la modalidad Kyorugui.'}
+                      </p>
+                      {esCongresilloPoomsae && (
+                        <p className="text-[11px] text-slate-500">
+                          En esta fase se muestran únicamente los competidores registrados en Poomsae.
+                        </p>
+                      )}
                     </div>
                   );
                 }
@@ -1170,7 +1538,11 @@ export const FasesCampeonatoView: React.FC = () => {
                     key={grupo.clave}
                     className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-indigo-950/40 border-b border-slate-800">
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800 ${
+                        esCongresilloPoomsae ? 'bg-fuchsia-950/30' : 'bg-indigo-950/40'
+                      }`}
+                    >
                       <span className="text-xs font-bold text-amber-300">{grupo.titulo}</span>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
@@ -1198,8 +1570,11 @@ export const FasesCampeonatoView: React.FC = () => {
                       <thead className="bg-slate-900/70 text-slate-400 uppercase font-semibold text-[10px]">
                         <tr>
                           <th className="py-2 px-3">Atleta</th>
+                          <th className="py-2 px-3 text-center">Edad (Inicio)</th>
                           <th className="py-2 px-3">Club</th>
-                          <th className="py-2 px-3">Peso Declarado (kg)</th>
+                          <th className="py-2 px-3">
+                            {esCongresilloPoomsae ? 'Grado / Cinturón' : 'Peso Declarado (kg)'}
+                          </th>
                           <th className="py-2 px-3 text-right">Acción</th>
                         </tr>
                       </thead>
@@ -1211,36 +1586,47 @@ export const FasesCampeonatoView: React.FC = () => {
                               <td className="py-2.5 px-3 font-bold text-white">
                                 {at.nombre} {at.apellidos}
                               </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-slate-200 whitespace-nowrap">
+                                {calcularEdadAlEvento(at.fechaNacimiento, campeonato.fecha)} años
+                              </td>
                               <td className="py-2.5 px-3 text-slate-400">{cl?.nombre}</td>
                               <td className="py-2.5 px-3">
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  disabled={!permisoEdicionCongresillo.puedeEditar}
-                                  value={
-                                    pesosEditables[insc.id] !== undefined
-                                      ? pesosEditables[insc.id]
-                                      : String(at.pesoDeclaradoKg)
-                                  }
-                                  onChange={(e) =>
-                                    setPesosEditables((prev) => ({
-                                      ...prev,
-                                      [insc.id]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-mono text-xs disabled:opacity-50"
-                                />
+                                {esCongresilloPoomsae ? (
+                                  <span className="text-fuchsia-200 font-semibold">
+                                    {at.gradoCinturon}
+                                  </span>
+                                ) : (
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    disabled={!permisoEdicionCongresillo.puedeEditar}
+                                    value={
+                                      pesosEditables[insc.id] !== undefined
+                                        ? pesosEditables[insc.id]
+                                        : String(at.pesoDeclaradoKg)
+                                    }
+                                    onChange={(e) =>
+                                      setPesosEditables((prev) => ({
+                                        ...prev,
+                                        [insc.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white font-mono text-xs disabled:opacity-50"
+                                  />
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-right">
                                 <div className="inline-flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={!permisoEdicionCongresillo.puedeEditar}
-                                    onClick={() => handleCorregirPeso(insc.id, at.pesoDeclaradoKg)}
-                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    Ajustar Peso
-                                  </button>
+                                  {!esCongresilloPoomsae && (
+                                    <button
+                                      type="button"
+                                      disabled={!permisoEdicionCongresillo.puedeEditar}
+                                      onClick={() => handleCorregirPeso(insc.id, at.pesoDeclaradoKg)}
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      Ajustar Peso
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     disabled={!permisoEdicionCongresillo.puedeEditar}
@@ -1282,8 +1668,8 @@ export const FasesCampeonatoView: React.FC = () => {
           </div>
         )}
 
-        {/* PANEL INTERACTIVO ESPECIAL FASE 6: ASIGNACIÓN DE ÁREAS, JUECES E INSPECCIÓN (GLOBAL O POR ÁREA) */}
-        {faseVista === 6 && (
+        {/* PANEL INTERACTIVO ESPECIAL FASE 7: ASIGNACIÓN DE ÁREAS, JUECES E INSPECCIÓN (GLOBAL O POR ÁREA) */}
+        {faseVista === 7 && (
           <form onSubmit={handleGuardarAsignaciones} className="pt-5 border-t border-slate-800 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>

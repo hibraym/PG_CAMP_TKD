@@ -3,7 +3,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { agruparAtletasPorCategoria } from '@/lib/agruparPorCategoria';
-import { obtenerRangoPesoInicial } from '@/core/rules/classificationEngine';
+import {
+  calcularEdadAlEvento,
+  obtenerRangoPesoInicial,
+} from '@/core/rules/classificationEngine';
 import { ResultadoPesaje } from '@/types';
 import {
   Scale,
@@ -309,8 +312,12 @@ export const PesajeView: React.FC = () => {
                   {atletaActual.nombre} {atletaActual.apellidos}
                 </h3>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Club: <strong className="text-white">{clubActual?.nombre}</strong> | CI:{' '}
-                  {atletaActual.ci} | Cinturón: {atletaActual.gradoCinturon}
+                  Club: <strong className="text-white">{clubActual?.nombre}</strong> | Edad:{' '}
+                  <strong className="text-emerald-300">
+                    {calcularEdadAlEvento(atletaActual.fechaNacimiento, campeonato.fecha)} años
+                  </strong>{' '}
+                  (al {campeonato.fecha}) | CI: {atletaActual.ci} | Cinturón:{' '}
+                  {atletaActual.gradoCinturon}
                 </p>
               </div>
               <div className="sm:text-right">
@@ -423,7 +430,7 @@ export const PesajeView: React.FC = () => {
                   );
                 })}
 
-                {usuarioActual.rol === 'PRESIDENTE' && intentosUsadosActual > 0 && (
+                {usuarioActual.rol === 'ADMINISTRADOR' && intentosUsadosActual > 0 && (
                   <button
                     type="button"
                     onClick={handleReiniciarIntentos}

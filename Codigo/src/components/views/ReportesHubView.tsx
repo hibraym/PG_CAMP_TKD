@@ -93,18 +93,21 @@ export const ReportesHubView: React.FC = () => {
       <CronogramaTimeline
         compact
         titulo={`Línea de Tiempo del Cronograma • ${campeonato.nombre}`}
-        subtitulo="Fechas oficiales y estado actual del campeonato sincronizados en tiempo real."
+        subtitulo="Fechas, horarios y estado actual del campeonato ordenados cronológicamente en tiempo real."
         estado={campeonato.estado}
         sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
         actualizadoEn={campeonato.actualizadoEn}
         fechas={{
-          fechaConvocatoria: campeonato.fechaConvocatoria,
           fechaInicioInscripcion: campeonato.fechaInicioInscripcion,
           fechaFinInscripcion: campeonato.fechaFinInscripcion,
           fechaCongresillo: campeonato.fechaCongresillo,
+          fechaCongresilloPoomsae: campeonato.fechaCongresilloPoomsae,
+          linkCongresilloKyorugui: campeonato.linkCongresilloKyorugui,
+          linkCongresilloPoomsae: campeonato.linkCongresilloPoomsae,
           fechaPesaje: campeonato.fechaPesaje,
           fecha: campeonato.fecha,
           fechaFinEvento: campeonato.fechaFinEvento,
+          cronogramaFases: campeonato.cronogramaFases,
         }}
       />
 

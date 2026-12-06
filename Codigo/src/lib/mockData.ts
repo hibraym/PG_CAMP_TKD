@@ -2,11 +2,12 @@
 // Se incluye el campo email en todos los actores para autenticación y resolución de roles
 
 import { Campeonato, Club, Competidor, AsociacionMunicipal, CategoriaCompetencia } from '@/types';
+import { crearCronogramaPorDefecto } from '@/lib/cronogramaFases';
 
 export const ASOCIACIONES_INICIALES: AsociacionMunicipal[] = [
-  { id: 'ASOC_LPZ', nombre: 'Asociación Municipal de Taekwondo La Paz', municipio: 'Nuestra Señora de La Paz' },
-  { id: 'ASOC_ALT', nombre: 'Asociación Municipal de Taekwondo El Alto', municipio: 'El Alto' },
-  { id: 'ASOC_VIA', nombre: 'Asociación Municipal de Taekwondo Viacha', municipio: 'Viacha' },
+  { id: 'ASOC_LPZ', nombre: 'Asociación Municipal de Taekwondo La Paz', municipio: 'Nuestra Señora de La Paz', siglas: 'AMTLP', correo: 'amtlp@tkdlapaz.bo', celular: '71500001' },
+  { id: 'ASOC_ALT', nombre: 'Asociación Municipal de Taekwondo El Alto', municipio: 'El Alto', siglas: 'AMTEA', correo: 'amtea@tkdlapaz.bo', celular: '71500002' },
+  { id: 'ASOC_VIA', nombre: 'Asociación Municipal de Taekwondo Viacha', municipio: 'Viacha', siglas: 'AMTV', correo: 'amtv@tkdlapaz.bo', celular: '71500003' },
 ];
 
 export const CLUBES_INICIALES: Club[] = [
@@ -73,12 +74,13 @@ export const CAMPEONATO_ACTUAL: Campeonato = {
   fecha: FECHA_ACTUAL_DEFAULT,
   fechaFinEvento: FECHA_ACTUAL_DEFAULT,
   lugar: 'Coliseo Cerrado "Julio Borelli Viterito" (Curva Norte Hernando Siles)',
-  estado: 'CONVOCATORIA',
-  fechaConvocatoria: FECHA_ACTUAL_DEFAULT,
+  estado: 'INSCRIPCIONES_ABIERTAS',
   fechaInicioInscripcion: FECHA_ACTUAL_DEFAULT,
   fechaFinInscripcion: FECHA_ACTUAL_DEFAULT,
   fechaCongresillo: FECHA_ACTUAL_DEFAULT,
+  fechaCongresilloPoomsae: FECHA_ACTUAL_DEFAULT,
   fechaPesaje: FECHA_ACTUAL_DEFAULT,
+  cronogramaFases: crearCronogramaPorDefecto(FECHA_ACTUAL_DEFAULT),
   numeroTatamis: 3,
   intentosPesajeMax: 2,
   faseActual: 1,

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import { RolUsuario, Usuario } from '@/types';
+import { componerNombreUsuario, separarNombreUsuario } from '@/lib/usuarioNombre';
 import {
   Users,
   UserPlus,
@@ -33,7 +34,10 @@ export const UsuariosRolesView: React.FC = () => {
   } = useChampionship();
 
   const [editandoUsuarioId, setEditandoUsuarioId] = useState<string | null>(null);
-  const [nombreUsuario, setNombreUsuario] = useState('');
+  const [primerNombre, setPrimerNombre] = useState('');
+  const [segundoNombre, setSegundoNombre] = useState('');
+  const [apellidoPaterno, setApellidoPaterno] = useState('');
+  const [apellidoMaterno, setApellidoMaterno] = useState('');
   const [emailUsuario, setEmailUsuario] = useState('');
   const [rolUsuario, setRolUsuario] = useState<RolUsuario>('INSTRUCTOR');
   const [clubUsuarioId, setClubUsuarioId] = useState(clubes[0]?.id || '');
@@ -45,7 +49,10 @@ export const UsuariosRolesView: React.FC = () => {
 
   const cancelarEdicion = () => {
     setEditandoUsuarioId(null);
-    setNombreUsuario('');
+    setPrimerNombre('');
+    setSegundoNombre('');
+    setApellidoPaterno('');
+    setApellidoMaterno('');
     setEmailUsuario('');
     setRolUsuario('INSTRUCTOR');
     setClubUsuarioId(clubes[0]?.id || '');
@@ -53,9 +60,13 @@ export const UsuariosRolesView: React.FC = () => {
   };
 
   const iniciarEdicion = (usr: Usuario) => {
+    const partes = separarNombreUsuario(usr);
     setMensaje(null);
     setEditandoUsuarioId(usr.id);
-    setNombreUsuario(usr.nombreVisible);
+    setPrimerNombre(partes.primerNombre);
+    setSegundoNombre(partes.segundoNombre);
+    setApellidoPaterno(partes.apellidoPaterno);
+    setApellidoMaterno(partes.apellidoMaterno);
     setEmailUsuario(usr.correo);
     setRolUsuario(usr.rol);
     setClubUsuarioId(usr.clubId || clubes[0]?.id || '');
@@ -66,14 +77,28 @@ export const UsuariosRolesView: React.FC = () => {
     e.preventDefault();
     setMensaje(null);
 
-    if (!nombreUsuario.trim() || !emailUsuario.trim()) {
-      setMensaje({ tipo: 'error', texto: 'El nombre y correo electrónico son obligatorios.' });
+    if (!primerNombre.trim() || !apellidoPaterno.trim() || !emailUsuario.trim()) {
+      setMensaje({
+        tipo: 'error',
+        texto: 'Nombre 1, Apellido Paterno y correo electrónico son obligatorios.',
+      });
       return;
     }
 
+    const nombreCompleto = componerNombreUsuario({
+      primerNombre,
+      segundoNombre,
+      apellidoPaterno,
+      apellidoMaterno,
+    });
+
     if (editandoUsuarioId) {
       const res = editarUsuario(editandoUsuarioId, {
-        nombreVisible: nombreUsuario,
+        nombreVisible: nombreCompleto,
+        primerNombre: primerNombre.trim(),
+        segundoNombre: segundoNombre.trim() || undefined,
+        apellidoPaterno: apellidoPaterno.trim(),
+        apellidoMaterno: apellidoMaterno.trim() || undefined,
         correo: emailUsuario,
         rol: rolUsuario,
         clubId: rolUsuario === 'INSTRUCTOR' ? clubUsuarioId : undefined,
@@ -88,7 +113,11 @@ export const UsuariosRolesView: React.FC = () => {
     setCargando(true);
     try {
       const res = await registrarUsuarioDesdeAdmin({
-        nombre: nombreUsuario,
+        nombre: nombreCompleto,
+        primerNombre: primerNombre.trim(),
+        segundoNombre: segundoNombre.trim() || undefined,
+        apellidoPaterno: apellidoPaterno.trim(),
+        apellidoMaterno: apellidoMaterno.trim() || undefined,
         email: emailUsuario,
         rol: rolUsuario,
         clubId: rolUsuario === 'INSTRUCTOR' ? clubUsuarioId : undefined,
@@ -97,7 +126,10 @@ export const UsuariosRolesView: React.FC = () => {
 
       setMensaje({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
       if (res.exito) {
-        setNombreUsuario('');
+        setPrimerNombre('');
+        setSegundoNombre('');
+        setApellidoPaterno('');
+        setApellidoMaterno('');
         setEmailUsuario('');
         setPasswordUsuario('');
       }
@@ -122,8 +154,8 @@ export const UsuariosRolesView: React.FC = () => {
 
   const getEtiquetaRol = (rol: RolUsuario) => {
     switch (rol) {
-      case 'PRESIDENTE':
-        return 'Administrador / Presidente';
+      case 'ADMINISTRADOR':
+        return 'Administrador';
       case 'INSTRUCTOR':
         return 'Entrenador / Club';
       case 'ASISTENTE_TECNICO_JUEZ':
@@ -139,7 +171,7 @@ export const UsuariosRolesView: React.FC = () => {
 
   const getColorRol = (rol: RolUsuario) => {
     switch (rol) {
-      case 'PRESIDENTE':
+      case 'ADMINISTRADOR':
         return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
       case 'INSTRUCTOR':
         return 'bg-blue-500/20 text-blue-300 border-blue-500/40';
@@ -160,7 +192,7 @@ export const UsuariosRolesView: React.FC = () => {
       u.rol !== 'ASISTENTE_TECNICO_INSPECCION'
     )
       return false;
-    if (filtroRol === 'ADMINISTRADORES' && u.rol !== 'PRESIDENTE') return false;
+    if (filtroRol === 'ADMINISTRADORES' && u.rol !== 'ADMINISTRADOR') return false;
     if (filtroRol === 'COMPETIDORES' && u.rol !== 'PUBLICO_COMPETIDOR') return false;
 
     const q = busqueda.toLowerCase();
@@ -250,7 +282,7 @@ export const UsuariosRolesView: React.FC = () => {
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 {editandoUsuarioId
-                  ? 'Modifica nombre, correo, rol o club vinculado del usuario seleccionado.'
+                  ? 'Modifica nombres, apellidos, correo, rol o club vinculado del usuario seleccionado.'
                   : 'Habilita acceso con Google o mediante correo y contraseña en Firebase.'}
               </p>
             </div>
@@ -267,16 +299,54 @@ export const UsuariosRolesView: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmitUsuario} className="space-y-3 text-xs">
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">Nombre Completo y Título:</label>
-              <input
-                type="text"
-                required
-                value={nombreUsuario}
-                onChange={(e) => setNombreUsuario(e.target.value)}
-                placeholder="Ej. Prof. Simón Onofre"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Nombre 1 *</label>
+                <input
+                  type="text"
+                  required
+                  value={primerNombre}
+                  onChange={(e) => setPrimerNombre(e.target.value)}
+                  placeholder="Ej. Simón"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Nombre 2</label>
+                <input
+                  type="text"
+                  value={segundoNombre}
+                  onChange={(e) => setSegundoNombre(e.target.value)}
+                  placeholder="Opcional"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Apellido Paterno *</label>
+                <input
+                  type="text"
+                  required
+                  value={apellidoPaterno}
+                  onChange={(e) => setApellidoPaterno(e.target.value)}
+                  placeholder="Ej. Onofre"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">Apellido Materno</label>
+                <input
+                  type="text"
+                  value={apellidoMaterno}
+                  onChange={(e) => setApellidoMaterno(e.target.value)}
+                  placeholder="Opcional"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
             </div>
 
             <div>
@@ -307,7 +377,7 @@ export const UsuariosRolesView: React.FC = () => {
                 <option value="ASISTENTE_TECNICO_JUEZ">Asistente Técnico - Juez de Tatami (Marcador)</option>
                 <option value="ASISTENTE_TECNICO_INSPECCION">Asistente Técnico - Pesaje &amp; Equipos</option>
                 <option value="PUBLICO_COMPETIDOR">Competidor / Espectador (Solo Reportes)</option>
-                <option value="PRESIDENTE">Administrador / Presidente ADTKDLP (Acceso Total)</option>
+                <option value="ADMINISTRADOR">Administrador (Acceso Total)</option>
               </select>
             </div>
 
@@ -473,7 +543,7 @@ export const UsuariosRolesView: React.FC = () => {
                       }}
                       className="bg-slate-900 border border-slate-700 text-xs text-slate-200 rounded px-2 py-1 focus:outline-none"
                     >
-                      <option value="PRESIDENTE">Administrador</option>
+                      <option value="ADMINISTRADOR">Administrador</option>
                       <option value="INSTRUCTOR">Entrenador</option>
                       <option value="ASISTENTE_TECNICO_JUEZ">Juez Tatami</option>
                       <option value="ASISTENTE_TECNICO_INSPECCION">Inspección/Pesaje</option>

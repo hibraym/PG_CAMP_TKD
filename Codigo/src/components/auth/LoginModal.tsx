@@ -115,7 +115,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ abierto, alCerrar }) => 
                   </div>
                   <span className="text-[11px] text-slate-400 font-mono block">{usr.correo}</span>
                   <span className="text-[10px] text-amber-300 font-medium block">
-                    {usr.rol === 'PRESIDENTE' && '🔑 Acceso TOTAL a todos los módulos'}
+                    {usr.rol === 'ADMINISTRADOR' && '🔑 Acceso TOTAL a todos los módulos'}
                     {usr.rol === 'INSTRUCTOR' && '🥋 Solo puede inscribir competidores de su club'}
                     {usr.rol === 'ASISTENTE_TECNICO_JUEZ' && '⏱️ Solo puede actualizar resultados de combates'}
                     {usr.rol === 'ASISTENTE_TECNICO_INSPECCION' && '⚖️ Solo puede realizar pesaje y chequeo de equipo'}

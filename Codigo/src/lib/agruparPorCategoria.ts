@@ -1,4 +1,11 @@
-import { CategoriaGrado, Competidor, Genero, Inscripcion, RangoEdad } from '@/types';
+import {
+  CategoriaGrado,
+  Competidor,
+  Genero,
+  Inscripcion,
+  Modalidad,
+  RangoEdad,
+} from '@/types';
 import {
   clasificarCompetidor,
   ResultadoClasificacion,
@@ -7,6 +14,7 @@ import {
 export interface GrupoCategoria<T> {
   clave: string;
   titulo: string;
+  modalidad: Modalidad;
   rangoEdad: RangoEdad;
   rangoEdadTexto: string;
   divisionTexto: string;
@@ -38,6 +46,11 @@ const ORDEN_GRADO: Record<CategoriaGrado, number> = {
   AVANZADO: 4,
 };
 
+export function detectarModalidadInscripcion(categoriaId?: string): Modalidad {
+  if (!categoriaId) return 'KYORUGUI';
+  return categoriaId.toUpperCase().includes('POOMSAE') ? 'POOMSAE' : 'KYORUGUI';
+}
+
 export function agruparAtletasPorCategoria<T>(
   registros: T[],
   obtenerCompetidor: (item: T) => Competidor | undefined,
@@ -51,23 +64,30 @@ export function agruparAtletasPorCategoria<T>(
     if (!competidor) continue;
 
     const insc = obtenerInscripcion ? obtenerInscripcion(registro) : undefined;
+    const modalidad: Modalidad = detectarModalidadInscripcion(insc?.categoriaId);
+
     const clasificacion = clasificarCompetidor({
       fechaNacimiento: competidor.fechaNacimiento,
       edad: competidor.edad,
       pesoKg: competidor.pesoDeclaradoKg,
       gradoCinturon: competidor.gradoCinturon,
       genero: competidor.genero,
-      modalidad: 'KYORUGUI',
+      modalidad,
       fechaEvento,
     });
 
     const divisionTexto =
-      clasificacion.etiquetaDivisionPeso ||
-      (insc?.categoriaId ? insc.categoriaId.replace(/_/g, ' ') : 'Libre');
-    const divisionClave = clasificacion.divisionPeso || insc?.categoriaId || 'LIBRE';
+      modalidad === 'POOMSAE'
+        ? 'Poomsae Individual'
+        : clasificacion.etiquetaDivisionPeso ||
+          (insc?.categoriaId ? insc.categoriaId.replace(/_/g, ' ') : 'Libre');
+    const divisionClave =
+      modalidad === 'POOMSAE'
+        ? 'POOMSAE'
+        : clasificacion.divisionPeso || insc?.categoriaId || 'LIBRE';
     const gradoEfectivo = clasificacion.categoriaGrado || competidor.categoriaGrado;
 
-    const clave = `${clasificacion.rangoEdad}__${competidor.genero}__${gradoEfectivo}__${divisionClave}`;
+    const clave = `${modalidad}__${clasificacion.rangoEdad}__${competidor.genero}__${gradoEfectivo}__${divisionClave}`;
     const titulo = `${clasificacion.rangoEdadTexto} • ${divisionTexto}`;
 
     let grupo = mapa.get(clave);
@@ -75,6 +95,7 @@ export function agruparAtletasPorCategoria<T>(
       grupo = {
         clave,
         titulo,
+        modalidad,
         rangoEdad: clasificacion.rangoEdad,
         rangoEdadTexto: clasificacion.rangoEdadTexto,
         divisionTexto,
@@ -93,6 +114,10 @@ export function agruparAtletasPorCategoria<T>(
   }
 
   return Array.from(mapa.values()).sort((a, b) => {
+    if (a.modalidad !== b.modalidad) {
+      return a.modalidad === 'POOMSAE' ? -1 : 1;
+    }
+
     const diffEdad = (ORDEN_EDAD[a.rangoEdad] ?? 99) - (ORDEN_EDAD[b.rangoEdad] ?? 99);
     if (diffEdad !== 0) return diffEdad;
 

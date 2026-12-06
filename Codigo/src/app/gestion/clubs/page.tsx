@@ -8,7 +8,7 @@ export default function GestionClubsPage() {
   return (
     <AppShell
       moduloRequerido="administracion"
-      mensajeRestriccion="Solo el Administrador (Presidente ADTKDLP) puede administrar clubes afiliados."
+      mensajeRestriccion="Solo el Administrador puede administrar clubes afiliados."
     >
       <ClubsView />
     </AppShell>

@@ -8,7 +8,7 @@ export default function GestionLlavesPage() {
   return (
     <AppShell
       moduloRequerido="administracion"
-      mensajeRestriccion="Solo el Administrador (Presidente ADTKDLP) puede generar o regenerar llaves oficiales."
+      mensajeRestriccion="Solo el Administrador puede generar o regenerar llaves oficiales."
     >
       <GeneracionLlavesView />
     </AppShell>

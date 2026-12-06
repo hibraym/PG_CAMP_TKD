@@ -34,6 +34,7 @@ import {
   agruparAtletasPorCategoria,
   BADGE_GRADO_ESTILO,
 } from '@/lib/agruparPorCategoria';
+import { Modalidad } from '@/types';
 
 export const CoachView: React.FC = () => {
   const {
@@ -43,6 +44,8 @@ export const CoachView: React.FC = () => {
     campeonato,
     campeonatosSincronizadosFirestore,
     cantidadCampeonatosEnFirestore,
+    atletasSincronizadosFirestore,
+    errorSyncAtletas,
     usuarioActual,
     agregarCompetidorEInscribir,
     agregarCompetidoresMasivo,
@@ -71,6 +74,8 @@ export const CoachView: React.FC = () => {
   const [genero, setGenero] = useState<'MASCULINO' | 'FEMENINO'>('MASCULINO');
   const [gradoCinturon, setGradoCinturon] = useState('Rojo');
   const [pesoKg, setPesoKg] = useState<number>(51.5);
+  const [incluyeKyorugui, setIncluyeKyorugui] = useState<boolean>(true);
+  const [incluyePoomsae, setIncluyePoomsae] = useState<boolean>(false);
 
   const [mensajeResultado, setMensajeResultado] = useState<{
     tipo: 'ok' | 'error';
@@ -82,15 +87,42 @@ export const CoachView: React.FC = () => {
   } | null>(null);
   const [inscripcionEditandoId, setInscripcionEditandoId] = useState<string | null>(null);
 
-  // Clasificación y cálculo de edad en tiempo real desde la fecha de nacimiento
-  const clasificacionPrevia = clasificarCompetidor({
-    fechaNacimiento,
-    pesoKg: Number.isFinite(pesoKg) ? pesoKg : 0,
-    gradoCinturon,
-    genero,
-    modalidad: 'KYORUGUI',
-    fechaEvento: campeonato.fecha,
-  });
+  const modalidadesSeleccionadas: Modalidad[] = useMemo(() => {
+    const lista: Modalidad[] = [];
+    if (incluyeKyorugui) lista.push('KYORUGUI');
+    if (incluyePoomsae) lista.push('POOMSAE');
+    return lista;
+  }, [incluyeKyorugui, incluyePoomsae]);
+
+  const pesoNumericoValido = Number.isFinite(pesoKg) && pesoKg > 0 ? pesoKg : 0;
+
+  // Clasificación y cálculo de edad en tiempo real desde la fecha de nacimiento (Kyorugui, Poomsae o ambas)
+  const clasificacionKyorugui = incluyeKyorugui
+    ? clasificarCompetidor({
+        fechaNacimiento,
+        pesoKg: pesoNumericoValido,
+        gradoCinturon,
+        genero,
+        modalidad: 'KYORUGUI',
+        fechaEvento: campeonato.fecha,
+      })
+    : null;
+
+  const clasificacionPoomsae = incluyePoomsae
+    ? clasificarCompetidor({
+        fechaNacimiento,
+        pesoKg: pesoNumericoValido,
+        gradoCinturon,
+        genero,
+        modalidad: 'POOMSAE',
+        fechaEvento: campeonato.fecha,
+      })
+    : null;
+
+  const clasificacionPrevia = clasificacionKyorugui || clasificacionPoomsae;
+  const edadCalculadaPrevia = fechaNacimiento
+    ? calcularEdadAlEvento(fechaNacimiento, campeonato.fecha)
+    : 0;
 
   // Validación en tiempo real: solo habilitado dentro del rango de inscripción y antes de Congresillo
   const estadoInscripcion = useMemo(
@@ -141,6 +173,20 @@ export const CoachView: React.FC = () => {
       });
       return;
     }
+    if (modalidadesSeleccionadas.length === 0) {
+      setMensajeResultado({
+        tipo: 'error',
+        texto: 'Seleccione al menos una modalidad de competencia (Kyorugui y/o Poomsae).',
+      });
+      return;
+    }
+    if (incluyeKyorugui && pesoNumericoValido <= 0) {
+      setMensajeResultado({
+        tipo: 'error',
+        texto: 'Debe ingresar un Peso (Kg) válido para inscribir en modalidad Kyorugui.',
+      });
+      return;
+    }
 
     const nombreCompleto = [primerNombre.trim(), segundoNombre.trim()]
       .filter(Boolean)
@@ -159,11 +205,13 @@ export const CoachView: React.FC = () => {
       ci: ci.trim() || undefined,
       email: email.trim() || undefined,
       fechaNacimiento,
-      edad: clasificacionPrevia.edadCalculada,
+      edad: clasificacionPrevia?.edadCalculada ?? edadCalculadaPrevia,
       genero,
       gradoCinturon,
-      pesoDeclaradoKg: Number(pesoKg),
+      pesoDeclaradoKg: pesoNumericoValido,
       clubId: clubEfectivoId,
+      modalidad: modalidadesSeleccionadas[0],
+      modalidades: modalidadesSeleccionadas,
     });
 
     if (res.exito) {
@@ -193,6 +241,13 @@ export const CoachView: React.FC = () => {
     () => competidores.filter((c) => c.clubId === clubEfectivoId),
     [competidores, clubEfectivoId]
   );
+  const inscripcionesDelClub = useMemo(
+    () =>
+      inscripciones.filter(
+        (i) => i.clubId === clubEfectivoId && i.campeonatoId === campeonato.id
+      ),
+    [inscripciones, clubEfectivoId, campeonato.id]
+  );
   const clubActual = clubes.find((c) => c.id === clubEfectivoId);
 
   const [filtroCategoriaNomina, setFiltroCategoriaNomina] = useState<string>('TODAS');
@@ -201,12 +256,12 @@ export const CoachView: React.FC = () => {
   const gruposCategoriasClub = useMemo(
     () =>
       agruparAtletasPorCategoria(
-        competidoresDelClub,
-        (c) => c,
+        inscripcionesDelClub,
+        (insc) => competidores.find((c) => c.id === insc.competidorId),
         campeonato.fecha,
-        (c) => inscripciones.find((i) => i.competidorId === c.id)
+        (insc) => insc
       ),
-    [competidoresDelClub, campeonato.fecha, inscripciones]
+    [inscripcionesDelClub, competidores, campeonato.fecha]
   );
 
   const gruposVisibles = useMemo(() => {
@@ -223,9 +278,17 @@ export const CoachView: React.FC = () => {
       {/* Banner / Selector de Club */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-black text-white flex items-center space-x-2">
+          <h2 className="text-xl font-black text-white flex flex-wrap items-center gap-2">
             <Users className="w-5 h-5 text-blue-400" />
             <span>Módulo de Entrenadores & Registro de Atletas</span>
+            {atletasSincronizadosFirestore && (
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70">
+                Cloud Firestore Activo
+              </span>
+            )}
+            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-700/70">
+              Campeonato: {campeonato.nombre}
+            </span>
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {esInstructor ? (
@@ -238,6 +301,12 @@ export const CoachView: React.FC = () => {
               'Vista de Administrador: Selecciona cualquier club para gestionar sus atletas'
             )}
           </p>
+          {errorSyncAtletas && (
+            <p className="text-[11px] text-rose-300 mt-1 flex items-center space-x-1">
+              <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Error Firestore: {errorSyncAtletas}</span>
+            </p>
+          )}
         </div>
 
         <div className="flex items-center space-x-3 w-full md:w-auto">
@@ -267,18 +336,21 @@ export const CoachView: React.FC = () => {
       <CronogramaTimeline
         compact
         titulo={`Línea de Tiempo del Cronograma • ${campeonato.nombre}`}
-        subtitulo="La inscripción de atletas solo está habilitada dentro del rango de inscripciones y antes del estado de Congresillo."
+        subtitulo="La inscripción de atletas solo está habilitada dentro del rango de inscripciones y antes de las fases de Congresillo."
         estado={campeonato.estado}
         sincronizadoFirestore={campeonatosSincronizadosFirestore && cantidadCampeonatosEnFirestore > 0}
         actualizadoEn={campeonato.actualizadoEn}
         fechas={{
-          fechaConvocatoria: campeonato.fechaConvocatoria,
           fechaInicioInscripcion: campeonato.fechaInicioInscripcion,
           fechaFinInscripcion: campeonato.fechaFinInscripcion,
           fechaCongresillo: campeonato.fechaCongresillo,
+          fechaCongresilloPoomsae: campeonato.fechaCongresilloPoomsae,
+          linkCongresilloKyorugui: campeonato.linkCongresilloKyorugui,
+          linkCongresilloPoomsae: campeonato.linkCongresilloPoomsae,
           fechaPesaje: campeonato.fechaPesaje,
           fecha: campeonato.fecha,
           fechaFinEvento: campeonato.fechaFinEvento,
+          cronogramaFases: campeonato.cronogramaFases,
         }}
       />
 
@@ -313,7 +385,7 @@ export const CoachView: React.FC = () => {
           {!inscripcionHabilitada && !permisoEdicionCongresillo.puedeEditar && (
             <p className="text-[11px] text-rose-300/90 pt-0.5">
               {permisoEdicionCongresillo.enCongresillo
-                ? 'En fase de Congresillo Técnico, los formularios de alta están cerrados y la edición de atletas inscritos es exclusiva del Administrador.'
+                ? 'En fase de Congresillo (Kyorugui / Poomsae), los formularios de alta están cerrados y la edición de atletas inscritos es exclusiva del Administrador.'
                 : 'Los formularios de registro individual y carga masiva están bloqueados. Puedes consultar la nómina de deportistas registrados en modo solo lectura.'}
             </p>
           )}
@@ -450,32 +522,119 @@ export const CoachView: React.FC = () => {
                   onChange={setFechaNacimiento}
                   placeholder="Seleccionar fecha"
                   minYear={1940}
-                  maxYear={new Date().getFullYear()}
+                  maxYear={Math.max(
+                    new Date().getFullYear(),
+                    Number(campeonato.fecha.slice(0, 4)) || new Date().getFullYear()
+                  )}
                   ariaLabel="Fecha de Nacimiento"
                   className="rounded px-2 py-1.5"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Edad (Auto)</label>
+                <label className="block text-slate-300 mb-1 font-medium" title={`Edad calculada al inicio del evento (${campeonato.fecha})`}>
+                  Edad (Inicio)
+                </label>
                 <div className="w-full bg-emerald-950/50 border border-emerald-800/70 rounded px-2 py-1.5 text-emerald-300 font-bold text-center">
-                  {fechaNacimiento ? `${clasificacionPrevia.edadCalculada} años` : '--'}
+                  {fechaNacimiento ? `${edadCalculadaPrevia} años` : '--'}
                 </div>
+              </div>
+            </div>
+
+            {/* Selección de Modalidad (Checkbox: Kyorugui, Poomsae o Ambas) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="block text-slate-300 font-medium">
+                  Modalidad de Competencia *
+                </label>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                    incluyeKyorugui && incluyePoomsae
+                      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/70'
+                      : incluyeKyorugui
+                        ? 'bg-blue-950/80 text-blue-300 border-blue-700/70'
+                        : incluyePoomsae
+                          ? 'bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-700/70'
+                          : 'bg-red-950/80 text-red-300 border-red-700/70'
+                  }`}
+                >
+                  {incluyeKyorugui && incluyePoomsae
+                    ? 'Ambas (Kyorugui + Poomsae)'
+                    : incluyeKyorugui
+                      ? 'Solo Kyorugui'
+                      : incluyePoomsae
+                        ? 'Solo Poomsae'
+                        : 'Elige al menos una'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label
+                  className={`flex items-center space-x-2 p-2.5 rounded-lg border cursor-pointer transition select-none ${
+                    incluyeKyorugui
+                      ? 'bg-blue-950/40 border-blue-500/80 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={incluyeKyorugui}
+                    onChange={(e) => {
+                      const marcado = e.target.checked;
+                      setIncluyeKyorugui(marcado);
+                      if (!marcado) {
+                        setPesoKg(Number.NaN);
+                      }
+                    }}
+                    className="rounded border-slate-600 bg-slate-900 text-blue-500 focus:ring-blue-500 focus:ring-offset-0"
+                  />
+                  <div className="leading-tight">
+                    <span className="font-bold block text-xs">Kyorugui</span>
+                    <span className="text-[10px] text-slate-400">Combate (peso req.)</span>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex items-center space-x-2 p-2.5 rounded-lg border cursor-pointer transition select-none ${
+                    incluyePoomsae
+                      ? 'bg-fuchsia-950/40 border-fuchsia-500/80 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={incluyePoomsae}
+                    onChange={(e) => setIncluyePoomsae(e.target.checked)}
+                    className="rounded border-slate-600 bg-slate-900 text-fuchsia-500 focus:ring-fuchsia-500 focus:ring-offset-0"
+                  />
+                  <div className="leading-tight">
+                    <span className="font-bold block text-xs">Poomsae</span>
+                    <span className="text-[10px] text-slate-400">Formas (sin peso)</span>
+                  </div>
+                </label>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Peso (Kg) *</label>
+                <label className="block text-slate-300 mb-1 font-medium">
+                  {incluyeKyorugui ? 'Peso (Kg) *' : 'Peso (Kg) (Opcional en Poomsae)'}
+                </label>
                 <input
                   type="number"
                   step="0.1"
-                  min={10}
+                  min={incluyeKyorugui ? 10 : 0}
                   max={200}
-                  required
+                  required={incluyeKyorugui}
+                  placeholder={incluyeKyorugui ? 'Ej. 51.5' : 'No obligatorio en Poomsae'}
                   value={Number.isNaN(pesoKg) ? '' : pesoKg}
-                  onChange={(e) => setPesoKg(parseFloat(e.target.value))}
-                  className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-white focus:outline-none focus:border-blue-500"
+                  onChange={(e) =>
+                    setPesoKg(e.target.value === '' ? Number.NaN : parseFloat(e.target.value))
+                  }
+                  className={`w-full bg-slate-950 border rounded px-2 py-1.5 text-white focus:outline-none focus:border-blue-500 ${
+                    incluyeKyorugui
+                      ? 'border-slate-800'
+                      : 'border-slate-800/70 text-slate-300 placeholder:text-slate-600'
+                  }`}
                 />
               </div>
 
@@ -555,18 +714,59 @@ export const CoachView: React.FC = () => {
             </div>
 
             {/* Resultado del Motor de Reglas en Vivo */}
-            <div className="bg-slate-950 border border-blue-900/60 rounded-xl p-3 space-y-1">
+            <div className="bg-slate-950 border border-blue-900/60 rounded-xl p-3 space-y-1.5">
               <div className="flex items-center space-x-1 text-[11px] font-bold text-amber-400">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Asignación Automática WT / FBT</span>
               </div>
-              <p className="text-white text-xs font-semibold">
-                {clasificacionPrevia.descripcionCategoria}
-              </p>
+              {modalidadesSeleccionadas.length === 0 ? (
+                <p className="text-red-400 text-xs font-semibold">
+                  Marca al menos una modalidad (Kyorugui y/o Poomsae) para calcular la categoría.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {clasificacionKyorugui && (
+                    <div className="text-xs">
+                      <span className="inline-block text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-700/70 mr-1.5">
+                        Kyorugui
+                      </span>
+                      <span
+                        className={
+                          clasificacionKyorugui.valido
+                            ? 'text-white font-semibold'
+                            : 'text-red-400 font-semibold'
+                        }
+                      >
+                        {clasificacionKyorugui.valido
+                          ? clasificacionKyorugui.descripcionCategoria
+                          : clasificacionKyorugui.observaciones.join(', ')}
+                      </span>
+                    </div>
+                  )}
+                  {clasificacionPoomsae && (
+                    <div className="text-xs">
+                      <span className="inline-block text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-700/70 mr-1.5">
+                        Poomsae
+                      </span>
+                      <span
+                        className={
+                          clasificacionPoomsae.valido
+                            ? 'text-white font-semibold'
+                            : 'text-red-400 font-semibold'
+                        }
+                      >
+                        {clasificacionPoomsae.valido
+                          ? clasificacionPoomsae.descripcionCategoria
+                          : clasificacionPoomsae.observaciones.join(', ')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="text-[10px] text-slate-400">
-                Edad al evento ({campeonato.fecha}):{' '}
-                <strong className="text-slate-200">{clasificacionPrevia.edadCalculada} años</strong>{' '}
-                | Rango: {clasificacionPrevia.rangoEdadTexto}
+                Edad al inicio del evento ({campeonato.fecha}):{' '}
+                <strong className="text-slate-200">{edadCalculadaPrevia} años</strong>
+                {clasificacionPrevia ? ` | Rango: ${clasificacionPrevia.rangoEdadTexto}` : ''}
               </div>
             </div>
 
@@ -622,7 +822,7 @@ export const CoachView: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 Total inscritos: <strong className="text-white">{competidoresDelClub.length}</strong>{' '}
-                competidores en{' '}
+                atletas ({inscripcionesDelClub.length} inscripciones) en{' '}
                 <strong className="text-amber-300">{gruposCategoriasClub.length}</strong>{' '}
                 categoría(s)
               </p>
@@ -682,6 +882,15 @@ export const CoachView: React.FC = () => {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                            grupo.modalidad === 'POOMSAE'
+                              ? 'bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-800/60'
+                              : 'bg-sky-950/80 text-sky-300 border-sky-800/60'
+                          }`}
+                        >
+                          {grupo.modalidad === 'POOMSAE' ? 'Poomsae' : 'Kyorugui'}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
                             grupo.genero === 'MASCULINO'
                               ? 'bg-blue-950/80 text-blue-300 border-blue-800/60'
                               : 'bg-pink-950/80 text-pink-300 border-pink-800/60'
@@ -707,7 +916,7 @@ export const CoachView: React.FC = () => {
                           <thead className="bg-slate-950/60 text-slate-400 uppercase font-semibold text-[10px]">
                             <tr>
                               <th className="py-2 px-3">Atleta</th>
-                              <th className="py-2 px-3 text-center">Edad / F. Nac.</th>
+                              <th className="py-2 px-3 text-center">Edad (Inicio) / F. Nac.</th>
                               <th className="py-2 px-3">Peso</th>
                               <th className="py-2 px-3">Grado</th>
                               <th className="py-2 px-3 text-center">Estado</th>
@@ -717,16 +926,13 @@ export const CoachView: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/80 text-slate-300">
-                            {grupo.items.map(({ competidor: c }) => {
+                            {grupo.items.map(({ item: inscAtleta, competidor: c }) => {
                               const edadMostrada = calcularEdadAlEvento(
                                 c.fechaNacimiento,
                                 campeonato.fecha
                               );
-                              const inscAtleta = inscripciones.find(
-                                (i) => i.competidorId === c.id
-                              );
                               return (
-                                <tr key={c.id} className="hover:bg-slate-800/40 transition">
+                                <tr key={inscAtleta.id} className="hover:bg-slate-800/40 transition">
                                   <td className="py-2.5 px-3">
                                     <div className="font-semibold text-white">
                                       {c.nombre} {c.apellidos}
@@ -745,7 +951,7 @@ export const CoachView: React.FC = () => {
                                     </div>
                                   </td>
                                   <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                                    {c.pesoDeclaradoKg} kg
+                                    {c.pesoDeclaradoKg > 0 ? `${c.pesoDeclaradoKg} kg` : '—'}
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <span className="px-2 py-0.5 bg-slate-800 text-slate-200 rounded text-[11px] whitespace-nowrap">

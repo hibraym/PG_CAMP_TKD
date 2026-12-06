@@ -11,9 +11,9 @@ import {
   MapPin,
   Building2,
   Users,
-  Layers,
   GitBranch,
   ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 
 export const GestionHubView: React.FC = () => {
@@ -23,12 +23,13 @@ export const GestionHubView: React.FC = () => {
     municipios,
     clubes,
     usuarios,
-    categorias,
     combates,
+    sorteosFormas,
     puedeVerModulo,
   } = useChampionship();
 
   const categoriasConLlaves = Array.from(new Set(combates.map((c) => c.categoriaId))).length;
+  const formasSorteadasCount = Object.keys(sorteosFormas).length;
 
   const submodulos: {
     id: string;
@@ -66,6 +67,18 @@ export const GestionHubView: React.FC = () => {
       dato: `${competidores.length} atletas inscritos`,
     },
     {
+      id: 'competidores_categorias',
+      titulo: 'Competidores y sorteo de formas',
+      descripcion:
+        'Listado de competidores agrupados por categorías, ajustes de datos por el Administrador y sorteo oficial de formas (Poomsae).',
+      href: '/gestion/competidores',
+      modulo: 'inscripciones',
+      icono: Sparkles,
+      colorIcono: 'bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30',
+      colorBorde: 'hover:border-fuchsia-500/60',
+      dato: `${competidores.length} atletas • ${formasSorteadasCount} sorteo(s) de formas`,
+    },
+    {
       id: 'municipios',
       titulo: 'Administración de municipios',
       descripcion:
@@ -100,18 +113,6 @@ export const GestionHubView: React.FC = () => {
       colorIcono: 'bg-purple-500/15 text-purple-400 border-purple-500/30',
       colorBorde: 'hover:border-purple-500/60',
       dato: `${usuarios.length} usuarios en nómina`,
-    },
-    {
-      id: 'categorias',
-      titulo: 'Administración de categorías',
-      descripcion:
-        'Define modalidades (Kyorugui / Poomsae), rangos de edad, grados y divisiones oficiales de peso.',
-      href: '/gestion/categorias',
-      modulo: 'administracion',
-      icono: Layers,
-      colorIcono: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-      colorBorde: 'hover:border-emerald-500/60',
-      dato: `${categorias.length} categorías configuradas`,
     },
     {
       id: 'llaves',

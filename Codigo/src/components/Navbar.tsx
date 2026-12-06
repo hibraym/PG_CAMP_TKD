@@ -129,14 +129,14 @@ export const Navbar: React.FC = () => {
         return Trophy;
       case 'inscripciones':
         return UserPlus;
+      case 'competidores_categorias':
+        return Sparkles;
       case 'municipios':
         return MapPin;
       case 'clubs':
         return Building2;
       case 'usuarios':
         return Users;
-      case 'categorias':
-        return Layers;
       case 'generar_llaves':
         return GitBranch;
       case 'control':
@@ -164,14 +164,14 @@ export const Navbar: React.FC = () => {
         return 'Sede, fechas y áreas del evento';
       case 'inscripciones':
         return 'Registro de atletas con clasificación';
+      case 'competidores_categorias':
+        return 'Listado por categorías, ajustes y sorteo de formas';
       case 'municipios':
         return 'Asociaciones municipales afiliadas';
       case 'clubs':
         return 'Dojangs y correos de entrenadores';
       case 'usuarios':
         return 'Cuentas y permisos del sistema';
-      case 'categorias':
-        return 'Modalidades, edades y pesos WT';
       case 'generar_llaves':
         return 'Sorteo oficial y asignación de áreas';
       case 'pesaje':
@@ -226,8 +226,8 @@ export const Navbar: React.FC = () => {
 
   const getEtiquetaRol = (rol: string) => {
     switch (rol) {
-      case 'PRESIDENTE':
-        return 'Administrador • ADTKDLP';
+      case 'ADMINISTRADOR':
+        return 'Administrador';
       case 'INSTRUCTOR':
         return 'Entrenador de Club';
       case 'ASISTENTE_TECNICO_JUEZ':
@@ -243,7 +243,7 @@ export const Navbar: React.FC = () => {
 
   const getColorRol = (rol: string) => {
     switch (rol) {
-      case 'PRESIDENTE':
+      case 'ADMINISTRADOR':
         return 'bg-amber-400/15 text-amber-200 border-amber-400/35';
       case 'INSTRUCTOR':
         return 'bg-sky-400/15 text-sky-200 border-sky-400/35';
@@ -262,17 +262,17 @@ export const Navbar: React.FC = () => {
   };
 
   const getTituloSeccionActual = () => {
-    if (pathname === '/fases') return `Fase ${campeonato.faseActual ?? 1}/8`;
+    if (pathname === '/fases') return `Fase ${campeonato.faseActual ?? 1}/9`;
     if (pathname === '/reportes/ranking') return 'Ranking';
     if (pathname === '/reportes/horarios') return 'Horarios';
     if (pathname === '/reportes/llaves') return 'Llaves';
     if (pathname === '/reportes') return 'Reportes';
     if (pathname === '/gestion/campeonato') return 'Campeonato';
     if (pathname === '/gestion/inscripciones') return 'Inscripciones';
+    if (pathname === '/gestion/competidores') return 'Competidores y Formas';
     if (pathname === '/gestion/municipios') return 'Municipios';
     if (pathname === '/gestion/clubs') return 'Clubes';
     if (pathname === '/gestion/usuarios') return 'Usuarios y Roles';
-    if (pathname === '/gestion/categorias') return 'Categorías';
     if (pathname === '/gestion/llaves') return 'Generar Llaves';
     if (pathname === '/gestion') return 'Gestión';
     if (pathname === '/control/pesaje') return 'Pesaje';
@@ -545,7 +545,7 @@ export const Navbar: React.FC = () => {
                             : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
                         }`}
                       >
-                        {campeonato.faseActual ?? 1}/8
+                        {campeonato.faseActual ?? 1}/9
                       </span>
                     )}
                   </Link>
@@ -859,7 +859,7 @@ export const Navbar: React.FC = () => {
                               activo ? 'text-white/85' : 'text-amber-300'
                             }`}
                           >
-                            Fase activa: {campeonato.faseActual ?? 1} de 8
+                            Fase activa: {campeonato.faseActual ?? 1} de 9
                           </span>
                         )}
                       </div>
