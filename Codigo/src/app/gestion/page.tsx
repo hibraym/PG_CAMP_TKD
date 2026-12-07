@@ -8,7 +8,7 @@ export default function GestionPage() {
   return (
     <AppShell
       moduloRequerido="gestion"
-      mensajeRestriccion="Solo el Administrador y los Entrenadores habilitados pueden acceder al módulo de Gestión."
+      mensajeRestriccion="Solo el Administrador y los Entrenadores habilitados pueden acceder al módulo de Configuración."
     >
       <GestionHubView />
     </AppShell>

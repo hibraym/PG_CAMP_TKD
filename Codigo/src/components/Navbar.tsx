@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useChampionship } from '@/context/ChampionshipContext';
+import { useTheme } from '@/context/ThemeContext';
 import { obtenerPestanasPermitidas } from '@/lib/firebase/authService';
 import { LoginModal } from '@/components/auth/LoginModal';
 import {
@@ -32,10 +33,13 @@ import {
   ShieldCheck,
   Sparkles,
   Flag,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   const { campeonato, usuarioActual, cerrarSesion, vistaActiva, setVistaActiva } = useChampionship();
+  const { tema, setTema } = useTheme();
   const [modalLoginAbierto, setModalLoginAbierto] = useState(false);
   const [menuDesktopAbiertoId, setMenuDesktopAbiertoId] = useState<string | null>(null);
   const [drawerAbierto, setDrawerAbierto] = useState(false);
@@ -165,7 +169,7 @@ export const Navbar: React.FC = () => {
       case 'inscripciones':
         return 'Registro de atletas con clasificación';
       case 'competidores_categorias':
-        return 'Listado por categorías, ajustes y sorteo de formas';
+        return 'Listado de atletas Poomsae y sorteo de formas';
       case 'municipios':
         return 'Asociaciones municipales afiliadas';
       case 'clubs':
@@ -274,7 +278,7 @@ export const Navbar: React.FC = () => {
     if (pathname === '/gestion/clubs') return 'Clubes';
     if (pathname === '/gestion/usuarios') return 'Usuarios y Roles';
     if (pathname === '/gestion/llaves') return 'Generar Llaves';
-    if (pathname === '/gestion') return 'Gestión';
+    if (pathname === '/gestion') return 'Configuración';
     if (pathname === '/control/pesaje') return 'Pesaje';
     if (pathname === '/control/equipos') return 'Equipos';
     if (pathname === '/control') return 'Control';
@@ -302,7 +306,7 @@ export const Navbar: React.FC = () => {
 
   const subBarraActiva =
     enGestion && tabGestion
-      ? { titulo: 'Gestión', baseHref: '/gestion', tab: tabGestion }
+      ? { titulo: 'Configuración', baseHref: '/gestion', tab: tabGestion }
       : enControl && tabControl
       ? { titulo: 'Control', baseHref: '/control', tab: tabControl }
       : enReportes && tabReportes
@@ -512,6 +516,43 @@ export const Navbar: React.FC = () => {
                             );
                           })}
                         </div>
+
+                        {tab.id === 'gestion' && (
+                          <>
+                            <div className="my-1.5 border-t border-slate-800/90" />
+                            <div className="px-2.5 py-2 space-y-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                                Apariencia del sistema
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5 bg-slate-950 border border-slate-800 rounded-xl p-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setTema('light')}
+                                  className={`flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                                    tema === 'light'
+                                      ? 'bg-amber-500 text-white shadow-sm'
+                                      : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                                  }`}
+                                >
+                                  <Sun className="w-3.5 h-3.5" />
+                                  <span>Claro</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setTema('dark')}
+                                  className={`flex items-center justify-center space-x-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                                    tema === 'dark'
+                                      ? 'bg-indigo-600 text-white shadow-sm'
+                                      : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                                  }`}
+                                >
+                                  <Moon className="w-3.5 h-3.5" />
+                                  <span>Oscuro</span>
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -820,6 +861,40 @@ export const Navbar: React.FC = () => {
                             </Link>
                           );
                         })}
+
+                        {tab.id === 'gestion' && (
+                          <div className="mt-2 pt-2 border-t border-slate-800/80 px-1 space-y-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
+                              Apariencia del sistema
+                            </span>
+                            <div className="grid grid-cols-2 gap-1.5 bg-slate-900 border border-slate-800 rounded-xl p-1">
+                              <button
+                                type="button"
+                                onClick={() => setTema('light')}
+                                className={`flex items-center justify-center space-x-1.5 py-2 px-2 rounded-lg text-xs font-bold transition ${
+                                  tema === 'light'
+                                    ? 'bg-amber-500 text-white shadow-sm'
+                                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                                }`}
+                              >
+                                <Sun className="w-3.5 h-3.5" />
+                                <span>Modo Claro</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setTema('dark')}
+                                className={`flex items-center justify-center space-x-1.5 py-2 px-2 rounded-lg text-xs font-bold transition ${
+                                  tema === 'dark'
+                                    ? 'bg-indigo-600 text-white shadow-sm'
+                                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                                }`}
+                              >
+                                <Moon className="w-3.5 h-3.5" />
+                                <span>Modo Oscuro</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

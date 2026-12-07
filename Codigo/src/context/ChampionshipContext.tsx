@@ -86,9 +86,14 @@ import {
   guardarInscripcionFirestore,
   guardarAtletasEInscripcionesFirestore,
   eliminarInscripcionYCompetidorFirestore,
+  eliminarInscripcionesYCompetidoresFirestore,
   suscribirCombatesFirestore,
   guardarCombatesFirestore,
   reemplazarCombatesCategoriaFirestore,
+  suscribirPesajesFirestore,
+  guardarPesajeFirestore,
+  eliminarPesajeFirestore,
+  migrarPesajesAFirestore,
 } from '@/lib/firebase/entidadesService';
 import {
   componerNombreUsuario,
@@ -158,6 +163,8 @@ interface ChampionshipContextType {
   errorSyncCampeonatos: string | null;
   atletasSincronizadosFirestore: boolean;
   errorSyncAtletas: string | null;
+  pesajesSincronizadosFirestore: boolean;
+  errorSyncPesajes: string | null;
   iniciarSesionEmailPassword: (email: string, password: string) => Promise<{ exito: boolean; mensaje?: string }>;
   registrarNuevoUsuario: (email: string, password: string, nombre: string, rol: RolUsuario, clubId?: string) => Promise<{ exito: boolean; mensaje?: string }>;
   recuperarContrasena: (email: string) => Promise<{ exito: boolean; mensaje?: string }>;
@@ -193,6 +200,7 @@ interface ChampionshipContextType {
   corregirPesoInscripcion: (inscripcionId: string, nuevoPesoKg: number) => { exito: boolean; mensaje: string };
   editarInscripcionAtleta: (inscripcionId: string, datos: DatosEdicionInscripcion) => { exito: boolean; mensaje: string };
   eliminarInscripcionAtleta: (inscripcionId: string) => { exito: boolean; mensaje: string };
+  eliminarInscripcionesMasivo: (inscripcionIds: string[]) => { exito: boolean; eliminados: number; mensaje: string };
   ajustarDatosAtletaAdmin: (inscripcionId: string, datos: DatosEdicionInscripcion) => { exito: boolean; mensaje: string };
   eliminarInscripcionAdmin: (inscripcionId: string) => { exito: boolean; mensaje: string };
   sortearFormasCategoria: (params: {
@@ -289,6 +297,7 @@ interface ChampionshipContextType {
   
   registrarPesaje: (inscripcionId: string, pesoOficialKg: number, observaciones?: string) => ResultadoPesaje;
   reiniciarIntentosPesaje: (inscripcionId: string) => { exito: boolean; mensaje: string };
+  sincronizarPesajesFirestore: () => Promise<{ exito: boolean; mensaje: string }>;
   
   registrarInspeccion: (combateId: string, inscripcionId: string, equipo: {
     casco: boolean;
@@ -310,6 +319,8 @@ interface ChampionshipContextType {
   ) => void;
 
   rankingClubes: RankingClub[];
+  rankingClubesKyorugui: RankingClub[];
+  rankingClubesPoomsae: RankingClub[];
 }
 
 const ChampionshipContext = createContext<ChampionshipContextType | undefined>(undefined);
@@ -374,6 +385,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
   competidoresRef.current = competidores;
   const [inscripciones, setInscripciones] = useState<Inscripcion[]>([]);
   const [pesajes, setPesajes] = useState<Record<string, AcreditacionPesaje>>({});
+  const [pesajesSincronizadosFirestore, setPesajesSincronizadosFirestore] = useState<boolean>(false);
+  const [errorSyncPesajes, setErrorSyncPesajes] = useState<string | null>(null);
   const [inspecciones, setInspecciones] = useState<Record<string, InspeccionEquipo>>({});
   const [combates, setCombates] = useState<Combate[]>([]);
   const [sorteosFormasPorCampeonato, setSorteosFormasPorCampeonato] = useState<
@@ -526,6 +539,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       setMunicipiosSincronizadosFirestore(false);
       setAtletasSincronizadosFirestore(false);
       setErrorSyncAtletas(null);
+      setPesajesSincronizadosFirestore(false);
+      setErrorSyncPesajes(null);
       return;
     }
 
@@ -572,6 +587,19 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       setCombates(listaFirestore);
     });
 
+    // /pesajes: acreditaciones e intentos en báscula sincronizados en tiempo real en Firestore
+    const desuscribirPesajes = suscribirPesajesFirestore(
+      (mapaFirestore) => {
+        setPesajesSincronizadosFirestore(true);
+        setErrorSyncPesajes(null);
+        setPesajes(mapaFirestore);
+      },
+      (err) => {
+        setPesajesSincronizadosFirestore(false);
+        setErrorSyncPesajes(err?.message || 'Error al sincronizar /pesajes en Firestore');
+      }
+    );
+
     // /usuarios: solo el Administrador tiene permiso de listar todos los documentos en firestore.rules
     let desuscribirUsuarios: () => void = () => {};
     if (usuarioActual.rol === 'ADMINISTRADOR') {
@@ -588,6 +616,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       desuscribirCompetidores();
       desuscribirInscripciones();
       desuscribirCombates();
+      desuscribirPesajes();
       desuscribirUsuarios();
     };
   }, [sesionIniciada, firebaseConfigurado, firebaseAuthUid, usuarioActual.id, usuarioActual.rol]);
@@ -1329,6 +1358,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     if (!otrasInscripcionesDelAtleta) {
       setCompetidores(prev => prev.filter(c => c.id !== insc.competidorId));
     }
+    const teniaPesaje = Boolean(pesajes[inscripcionId]);
     setPesajes(prev => {
       if (!prev[inscripcionId]) return prev;
       const copia = { ...prev };
@@ -1346,6 +1376,11 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
           console.error('Error eliminando inscripción en Firestore:', err);
           setErrorSyncAtletas(err?.message || 'No se pudo eliminar la inscripción en Firestore');
         });
+      if (teniaPesaje) {
+        void eliminarPesajeFirestore(inscripcionId).catch((err) => {
+          console.warn('Aviso al eliminar pesaje asociado en Firestore:', err);
+        });
+      }
     }
 
     return {
@@ -1483,6 +1518,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     if (!otrasInscripcionesDelAtleta) {
       setCompetidores(prev => prev.filter(c => c.id !== insc.competidorId));
     }
+    const teniaPesaje = Boolean(pesajes[inscripcionId]);
     setPesajes(prev => {
       if (!prev[inscripcionId]) return prev;
       const copia = { ...prev };
@@ -1500,11 +1536,123 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
           console.error('Error eliminando inscripción en Congresillo en Firestore:', err);
           setErrorSyncAtletas(err?.message || 'No se pudo eliminar el atleta en Firestore');
         });
+      if (teniaPesaje) {
+        void eliminarPesajeFirestore(inscripcionId).catch((err) => {
+          console.warn('Aviso al eliminar pesaje asociado en Firestore:', err);
+        });
+      }
     }
 
     return {
       exito: true,
       mensaje: `Atleta "${nombreAtleta}" eliminado de las inscripciones en Congresillo.`,
+    };
+  };
+
+  // Eliminación masiva de inscripciones marcadas durante registro (Instructor de su club o Admin) o Congresillo (Admin)
+  const eliminarInscripcionesMasivo = (inscripcionIds: string[]) => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR' && usuarioActual.rol !== 'INSTRUCTOR') {
+      return {
+        exito: false,
+        eliminados: 0,
+        mensaje: 'Acceso Denegado: Solo el Instructor del club o el Administrador pueden eliminar atletas.',
+      };
+    }
+
+    const estadoInscripcion = evaluarHabilitacionInscripciones(campeonato);
+    const permisoCongresillo = evaluarPermisoEdicionCongresillo(campeonato, usuarioActual.rol);
+    if (!estadoInscripcion.habilitado && !permisoCongresillo.puedeEditar) {
+      return {
+        exito: false,
+        eliminados: 0,
+        mensaje: permisoCongresillo.enCongresillo
+          ? `${permisoCongresillo.titulo}: ${permisoCongresillo.motivo}`
+          : `${estadoInscripcion.titulo}: ${estadoInscripcion.motivo}`,
+      };
+    }
+
+    const idsUnicos = Array.from(new Set(inscripcionIds));
+    if (idsUnicos.length === 0) {
+      return {
+        exito: false,
+        eliminados: 0,
+        mensaje: 'No hay atletas marcados para eliminar.',
+      };
+    }
+
+    const idsSetSolicitados = new Set(idsUnicos);
+    const inscripcionesAEliminar = inscripciones.filter((insc) => {
+      if (!idsSetSolicitados.has(insc.id)) return false;
+      if (insc.campeonatoId !== campeonato.id) return false;
+      if (usuarioActual.rol === 'INSTRUCTOR' && usuarioActual.clubId) {
+        return insc.clubId === usuarioActual.clubId;
+      }
+      return true;
+    });
+
+    if (inscripcionesAEliminar.length === 0) {
+      return {
+        exito: false,
+        eliminados: 0,
+        mensaje: 'No se encontraron inscripciones válidas para eliminar.',
+      };
+    }
+
+    const idsValidosSet = new Set(inscripcionesAEliminar.map((i) => i.id));
+    const idsValidos = Array.from(idsValidosSet);
+    const inscripcionesRestantes = inscripciones.filter((i) => !idsValidosSet.has(i.id));
+    const competidoresConOtrasInscripciones = new Set(
+      inscripcionesRestantes.map((i) => i.competidorId)
+    );
+    const competidoresAEliminar = Array.from(
+      new Set(
+        inscripcionesAEliminar
+          .map((i) => i.competidorId)
+          .filter((compId) => !competidoresConOtrasInscripciones.has(compId))
+      )
+    );
+    const competidoresAEliminarSet = new Set(competidoresAEliminar);
+
+    setInscripciones(inscripcionesRestantes);
+    if (competidoresAEliminar.length > 0) {
+      setCompetidores((prev) => prev.filter((c) => !competidoresAEliminarSet.has(c.id)));
+    }
+    const pesajesAEliminarIds = idsValidos.filter((id) => Boolean(pesajes[id]));
+    setPesajes((prev) => {
+      let huboCambio = false;
+      const copia = { ...prev };
+      for (const id of idsValidos) {
+        if (copia[id]) {
+          delete copia[id];
+          huboCambio = true;
+        }
+      }
+      return huboCambio ? copia : prev;
+    });
+
+    if (firebaseConfigurado && auth?.currentUser) {
+      void eliminarInscripcionesYCompetidoresFirestore(idsValidos, competidoresAEliminar)
+        .then(() => setErrorSyncAtletas(null))
+        .catch((err) => {
+          console.error('Error eliminando inscripciones marcadas en Firestore:', err);
+          setErrorSyncAtletas(err?.message || 'No se pudieron eliminar los atletas en Firestore');
+        });
+      if (usuarioActual.rol === 'ADMINISTRADOR' && pesajesAEliminarIds.length > 0) {
+        pesajesAEliminarIds.forEach((id) => {
+          void eliminarPesajeFirestore(id).catch((err) => {
+            console.warn('Aviso al eliminar pesaje asociado en Firestore:', err);
+          });
+        });
+      }
+    }
+
+    return {
+      exito: true,
+      eliminados: idsValidos.length,
+      mensaje:
+        idsValidos.length === 1
+          ? 'Se eliminó 1 atleta marcado de la nómina.'
+          : `Se eliminaron ${idsValidos.length} atletas marcados de la nómina.`,
     };
   };
 
@@ -2762,8 +2910,9 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
+    const esCatPoomsae = categoriaId.toUpperCase().includes('POOMSAE');
     const inscripcionesCat = inscripcionesDelCampeonato.filter(
-      i => i.categoriaId === categoriaId && (i.estado === 'APROBADA' || i.estado === 'PENDIENTE')
+      i => i.categoriaId === categoriaId && (esCatPoomsae || i.estado === 'APROBADA' || i.estado === 'PENDIENTE')
     );
 
     const atletasConClub = inscripcionesCat.map(insc => {
@@ -2907,25 +3056,27 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
 
     const obsFinal = observaciones?.trim() ? `${obsAuto} — ${observaciones.trim()}` : obsAuto;
 
+    const nuevoPesaje: AcreditacionPesaje = {
+      id: `PES_${inscripcionId}`,
+      inscripcionId,
+      pesoOficialKg: Math.round(pesoOficialKg * 100) / 100,
+      pesajeAprobado: aprobado,
+      carnetIdentidadVerificado: true,
+      certificadoGradoVerificado: true,
+      cartaDeslindeFirmada: true,
+      habilitado: aprobado,
+      observaciones: obsFinal,
+      fechaPesaje: horaActual,
+      intentosRealizados: intentosUsados,
+      historialIntentos: [...historialPrevio, nuevoIntento],
+      estadoPeso: evaluacion.estadoPeso,
+      diferenciaPesoKg: evaluacion.diferenciaKg,
+      descalificadoPorPesaje: descalificado,
+    };
+
     setPesajes(prev => ({
       ...prev,
-      [inscripcionId]: {
-        id: `PES_${inscripcionId}`,
-        inscripcionId,
-        pesoOficialKg: Math.round(pesoOficialKg * 100) / 100,
-        pesajeAprobado: aprobado,
-        carnetIdentidadVerificado: true,
-        certificadoGradoVerificado: true,
-        cartaDeslindeFirmada: true,
-        habilitado: aprobado,
-        observaciones: obsFinal,
-        fechaPesaje: horaActual,
-        intentosRealizados: intentosUsados,
-        historialIntentos: [...historialPrevio, nuevoIntento],
-        estadoPeso: evaluacion.estadoPeso,
-        diferenciaPesoKg: evaluacion.diferenciaKg,
-        descalificadoPorPesaje: descalificado,
-      }
+      [inscripcionId]: nuevoPesaje,
     }));
 
     const nuevoEstadoInsc = aprobado ? 'APROBADA' : descalificado ? 'RECHAZADA' : 'OBSERVADA';
@@ -2933,6 +3084,12 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       prev.map(i => (i.id === inscripcionId ? { ...i, estado: nuevoEstadoInsc } : i))
     );
     if (firebaseConfigurado && auth?.currentUser) {
+      void guardarPesajeFirestore(nuevoPesaje)
+        .then(() => setErrorSyncPesajes(null))
+        .catch((err) => {
+          console.error('Error guardando pesaje en Firestore:', err);
+          setErrorSyncPesajes(err?.message || 'No se pudo guardar el pesaje en Cloud Firestore');
+        });
       void guardarInscripcionFirestore({ ...inscripcion, estado: nuevoEstadoInsc }).catch((err) => {
         console.error('Error actualizando estado de inscripción tras pesaje en Firestore:', err);
       });
@@ -2999,6 +3156,12 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       prev.map(i => (i.id === inscripcionId ? { ...i, estado: 'PENDIENTE' } : i))
     );
     if (firebaseConfigurado && auth?.currentUser) {
+      void eliminarPesajeFirestore(inscripcionId)
+        .then(() => setErrorSyncPesajes(null))
+        .catch((err) => {
+          console.error('Error eliminando registro de pesaje en Firestore:', err);
+          setErrorSyncPesajes(err?.message || 'No se pudo reiniciar el pesaje en Cloud Firestore');
+        });
       void guardarInscripcionFirestore({ ...inscripcion, estado: 'PENDIENTE' }).catch((err) => {
         console.error('Error reiniciando estado de inscripción en Firestore:', err);
       });
@@ -3008,6 +3171,48 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       exito: true,
       mensaje: 'Intentos de pesaje reiniciados. El competidor puede realizar un nuevo pesaje en báscula.',
     };
+  };
+
+  // Subir / sincronizar todos los registros de pesaje del campeonato activo a Cloud Firestore (/pesajes)
+  const sincronizarPesajesFirestore = async () => {
+    if (usuarioActual.rol !== 'ADMINISTRADOR' && usuarioActual.rol !== 'ASISTENTE_TECNICO_INSPECCION') {
+      return {
+        exito: false,
+        mensaje: 'Acceso Denegado: Solo el Administrador o Asistente de Inspección/Pesaje puede subir los pesajes a Firestore.',
+      };
+    }
+    if (!firebaseConfigurado || !auth?.currentUser) {
+      return {
+        exito: false,
+        mensaje: 'Debes iniciar sesión por "Ingreso Oficial" (Firebase Auth) para subir los pesajes a Cloud Firestore.',
+      };
+    }
+
+    const listaPesajesCampeonato = Object.values(pesajesDelCampeonato);
+    if (listaPesajesCampeonato.length === 0) {
+      return {
+        exito: false,
+        mensaje: 'No existen registros de pesaje en este campeonato para subir a Firestore.',
+      };
+    }
+
+    try {
+      const totalSubidos = await migrarPesajesAFirestore(listaPesajesCampeonato);
+      setPesajesSincronizadosFirestore(true);
+      setErrorSyncPesajes(null);
+      return {
+        exito: true,
+        mensaje: `Se subieron ${totalSubidos} registro${totalSubidos === 1 ? '' : 's'} de pesaje a Cloud Firestore (/pesajes).`,
+      };
+    } catch (err: any) {
+      const detalle = err?.message || 'Verifique los permisos de Firestore.';
+      console.error('Error subiendo pesajes a Firestore:', err);
+      setErrorSyncPesajes(detalle);
+      return {
+        exito: false,
+        mensaje: `No se pudo subir la base de pesaje a Firestore: ${detalle}`,
+      };
+    }
   };
 
   // Solo ASISTENTE_TECNICO_INSPECCION o ADMINISTRADOR pueden registrar inspección
@@ -3170,6 +3375,16 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
     [combatesDelCampeonato, clubes]
   );
 
+  const rankingClubesKyorugui = useMemo(
+    () => calcularRankingClubes(combatesDelCampeonato, clubes, 'KYORUGUI'),
+    [combatesDelCampeonato, clubes]
+  );
+
+  const rankingClubesPoomsae = useMemo(
+    () => calcularRankingClubes(combatesDelCampeonato, clubes, 'POOMSAE'),
+    [combatesDelCampeonato, clubes]
+  );
+
   return (
     <ChampionshipContext.Provider value={{
       campeonato,
@@ -3183,6 +3398,8 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       errorSyncCampeonatos,
       atletasSincronizadosFirestore,
       errorSyncAtletas,
+      pesajesSincronizadosFirestore,
+      errorSyncPesajes,
       iniciarSesionEmailPassword,
       registrarNuevoUsuario,
       recuperarContrasena,
@@ -3215,6 +3432,7 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       corregirPesoInscripcion,
       editarInscripcionAtleta,
       eliminarInscripcionAtleta,
+      eliminarInscripcionesMasivo,
       ajustarDatosAtletaAdmin,
       eliminarInscripcionAdmin,
       sortearFormasCategoria,
@@ -3237,11 +3455,14 @@ export function ChampionshipProvider({ children }: { children: ReactNode }) {
       generarLlavesParaCategoria,
       registrarPesaje,
       reiniciarIntentosPesaje,
+      sincronizarPesajesFirestore,
       registrarInspeccion,
       actualizarPuntosCombate,
       cambiarEstadoCombate,
       declararGanadorCombate,
       rankingClubes,
+      rankingClubesKyorugui,
+      rankingClubesPoomsae,
     }}>
       {children}
     </ChampionshipContext.Provider>

@@ -2,12 +2,15 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { agruparAtletasPorCategoria } from '@/lib/agruparPorCategoria';
+import {
+  agruparAtletasPorCategoria,
+  detectarModalidadInscripcion,
+} from '@/lib/agruparPorCategoria';
 import {
   calcularEdadAlEvento,
   obtenerRangoPesoInicial,
 } from '@/core/rules/classificationEngine';
-import { ResultadoPesaje } from '@/types';
+import { Genero, ResultadoPesaje } from '@/types';
 import {
   Scale,
   CheckCircle2,
@@ -19,6 +22,10 @@ import {
   RotateCcw,
   Ban,
   History,
+  Database,
+  CloudUpload,
+  RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
 
 export const PesajeView: React.FC = () => {
@@ -30,43 +37,214 @@ export const PesajeView: React.FC = () => {
     clubes,
     categorias,
     usuarioActual,
+    firebaseAuthActivo,
+    pesajesSincronizadosFirestore,
+    errorSyncPesajes,
     registrarPesaje,
     reiniciarIntentosPesaje,
+    sincronizarPesajesFirestore,
   } = useChampionship();
+
+  // El pesaje oficial aplica únicamente a atletas inscritos en modalidad Kyorugui
+  const inscripcionesKyorugui = useMemo(
+    () => inscripciones.filter((i) => detectarModalidadInscripcion(i.categoriaId) === 'KYORUGUI'),
+    [inscripciones]
+  );
 
   const [terminoBusqueda, setTerminoBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<'TODOS' | 'PESADO' | 'OBSERVADO' | 'PENDIENTE'>(
     'TODOS'
   );
+  const [filtroClubId, setFiltroClubId] = useState<string>('TODOS');
+  const [filtroSexo, setFiltroSexo] = useState<'TODOS' | Genero>('TODOS');
+  const [filtroCategoria, setFiltroCategoria] = useState<string>('TODAS');
   const [inscripcionSeleccionadaId, setInscripcionSeleccionadaId] = useState<string>(
-    inscripciones[0]?.id || ''
+    inscripcionesKyorugui[0]?.id || ''
   );
   const [pesoBalanzaInput, setPesoBalanzaInput] = useState<string>(
-    inscripciones[0] ? String(inscripciones[0].pesoDeclarado) : ''
+    inscripcionesKyorugui[0] ? String(inscripcionesKyorugui[0].pesoDeclarado) : ''
   );
   const [observaciones, setObservaciones] = useState('');
   const [resultadoAlerta, setResultadoAlerta] = useState<ResultadoPesaje | null>(null);
   const [mensajeInfo, setMensajeInfo] = useState<string | null>(null);
+  const [subiendoFirestore, setSubiendoFirestore] = useState(false);
+  const [mensajeSync, setMensajeSync] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
   const intentosMax = Math.max(1, campeonato.intentosPesajeMax ?? 2);
 
+  // Agrupación completa de Kyorugui para poblar opciones de filtros (Club y Categoría)
+  const gruposKyoruguiBase = useMemo(
+    () =>
+      agruparAtletasPorCategoria(
+        inscripcionesKyorugui,
+        (insc) => competidores.find((c) => c.id === insc.competidorId),
+        campeonato.fecha,
+        (insc) => insc
+      ),
+    [inscripcionesKyorugui, competidores, campeonato.fecha]
+  );
+
+  // Mapa rápido inscripcionId -> clave de categoría
+  const categoriaClavePorInscripcion = useMemo(() => {
+    const mapa = new Map<string, string>();
+    gruposKyoruguiBase.forEach((g) => {
+      g.items.forEach(({ item }) => {
+        mapa.set(item.id, g.clave);
+      });
+    });
+    return mapa;
+  }, [gruposKyoruguiBase]);
+
+  // Opciones de clubes presentes en las inscripciones Kyorugui
+  const opcionesClubes = useMemo(() => {
+    const conteoPorClub = new Map<string, number>();
+    inscripcionesKyorugui.forEach((insc) => {
+      const at = competidores.find((c) => c.id === insc.competidorId);
+      const cid = insc.clubId || at?.clubId;
+      if (cid) {
+        conteoPorClub.set(cid, (conteoPorClub.get(cid) || 0) + 1);
+      }
+    });
+    return Array.from(conteoPorClub.entries())
+      .map(([id, total]) => ({
+        id,
+        nombre: clubes.find((c) => c.id === id)?.nombre || id,
+        total,
+      }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  }, [inscripcionesKyorugui, competidores, clubes]);
+
+  // Opciones de categorías (filtradas dinámicamente si se eligió Sexo o Club)
+  const opcionesCategorias = useMemo(
+    () =>
+      gruposKyoruguiBase
+        .filter((g) => filtroSexo === 'TODOS' || g.genero === filtroSexo)
+        .map((g) => {
+          const totalEnClub =
+            filtroClubId === 'TODOS'
+              ? g.items.length
+              : g.items.filter(({ item, competidor }) => (item.clubId || competidor.clubId) === filtroClubId)
+                  .length;
+          return {
+            clave: g.clave,
+            etiqueta: `${g.titulo} • ${g.genero === 'MASCULINO' ? 'Masc' : 'Fem'} • ${g.categoriaGrado}`,
+            total: totalEnClub,
+          };
+        })
+        .filter((opt) => filtroClubId === 'TODOS' || opt.total > 0),
+    [gruposKyoruguiBase, filtroSexo, filtroClubId]
+  );
+
+  // Si la categoría seleccionada deja de ser válida al cambiar sexo o club, restablecerla a TODAS
+  useEffect(() => {
+    if (
+      filtroCategoria !== 'TODAS' &&
+      !opcionesCategorias.some((opt) => opt.clave === filtroCategoria)
+    ) {
+      setFiltroCategoria('TODAS');
+    }
+  }, [filtroCategoria, opcionesCategorias]);
+
+  const listaFiltrada = useMemo(
+    () =>
+      inscripcionesKyorugui.filter((insc) => {
+        const at = competidores.find((c) => c.id === insc.competidorId);
+        if (!at) return false;
+        const p = pesajes[insc.id];
+        const intentos = p?.intentosRealizados ?? 0;
+
+        if (filtroClubId !== 'TODOS' && (insc.clubId || at.clubId) !== filtroClubId) return false;
+        if (filtroSexo !== 'TODOS' && at.genero !== filtroSexo) return false;
+        if (
+          filtroCategoria !== 'TODAS' &&
+          categoriaClavePorInscripcion.get(insc.id) !== filtroCategoria
+        ) {
+          return false;
+        }
+
+        if (filtroEstado === 'PESADO' && !p?.pesajeAprobado) return false;
+        if (filtroEstado === 'OBSERVADO' && (p?.pesajeAprobado || intentos === 0)) return false;
+        if (filtroEstado === 'PENDIENTE' && (p?.pesajeAprobado || intentos > 0)) return false;
+
+        const query = terminoBusqueda.trim().toLowerCase();
+        if (!query) return true;
+        const clubNombre = clubes.find((c) => c.id === (insc.clubId || at.clubId))?.nombre || '';
+        return (
+          at.nombre.toLowerCase().includes(query) ||
+          at.apellidos.toLowerCase().includes(query) ||
+          `${at.nombre} ${at.apellidos}`.toLowerCase().includes(query) ||
+          at.ci.toLowerCase().includes(query) ||
+          clubNombre.toLowerCase().includes(query)
+        );
+      }),
+    [
+      inscripcionesKyorugui,
+      competidores,
+      pesajes,
+      clubes,
+      filtroClubId,
+      filtroSexo,
+      filtroCategoria,
+      categoriaClavePorInscripcion,
+      filtroEstado,
+      terminoBusqueda,
+    ]
+  );
+
+  const gruposPesaje = useMemo(
+    () =>
+      agruparAtletasPorCategoria(
+        listaFiltrada,
+        (insc) => competidores.find((c) => c.id === insc.competidorId),
+        campeonato.fecha,
+        (insc) => insc
+      ),
+    [listaFiltrada, competidores, campeonato.fecha]
+  );
+
+  const hayFiltrosActivos =
+    filtroClubId !== 'TODOS' ||
+    filtroSexo !== 'TODOS' ||
+    filtroCategoria !== 'TODAS' ||
+    filtroEstado !== 'TODOS' ||
+    terminoBusqueda.trim() !== '';
+
+  const limpiarFiltros = () => {
+    setFiltroClubId('TODOS');
+    setFiltroSexo('TODOS');
+    setFiltroCategoria('TODAS');
+    setFiltroEstado('TODOS');
+    setTerminoBusqueda('');
+  };
+
   const inscripcionActual =
-    inscripciones.find((i) => i.id === inscripcionSeleccionadaId) || inscripciones[0];
+    listaFiltrada.find((i) => i.id === inscripcionSeleccionadaId) ||
+    listaFiltrada[0] ||
+    inscripcionesKyorugui.find((i) => i.id === inscripcionSeleccionadaId) ||
+    inscripcionesKyorugui[0];
   const atletaActual = inscripcionActual
     ? competidores.find((c) => c.id === inscripcionActual.competidorId)
     : null;
   const clubActual = atletaActual ? clubes.find((c) => c.id === atletaActual.clubId) : null;
   const pesajeActual = inscripcionActual ? pesajes[inscripcionActual.id] : null;
 
-  // Sincronizar selección inicial cuando se cargan las inscripciones
+  // Sincronizar selección cuando cambian las inscripciones filtradas de Kyorugui
   useEffect(() => {
-    if (!inscripcionSeleccionadaId && inscripciones.length > 0) {
-      const primera = inscripciones[0];
+    const listaObjetivo = listaFiltrada.length > 0 ? listaFiltrada : inscripcionesKyorugui;
+    const existeSeleccion = listaObjetivo.some((i) => i.id === inscripcionSeleccionadaId);
+    if (!existeSeleccion && listaObjetivo.length > 0) {
+      const primera = listaObjetivo[0];
       const p = pesajes[primera.id];
       setInscripcionSeleccionadaId(primera.id);
       setPesoBalanzaInput(String(p ? p.pesoOficialKg : primera.pesoDeclarado));
+      setObservaciones(p?.observaciones || '');
+      setResultadoAlerta(null);
+      setMensajeInfo(null);
+    } else if (inscripcionesKyorugui.length === 0 && inscripcionSeleccionadaId) {
+      setInscripcionSeleccionadaId('');
+      setPesoBalanzaInput('');
     }
-  }, [inscripciones, inscripcionSeleccionadaId, pesajes]);
+  }, [listaFiltrada, inscripcionesKyorugui, inscripcionSeleccionadaId, pesajes]);
 
   const rangoInicialActual = useMemo(() => {
     if (!inscripcionActual || !atletaActual) return null;
@@ -87,7 +265,7 @@ export const PesajeView: React.FC = () => {
   const sinIntentosActual =
     Boolean(pesajeActual && !pesajeActual.pesajeAprobado && intentosUsadosActual >= intentosMax);
 
-  const totalPesados = inscripciones.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
+  const totalPesados = inscripcionesKyorugui.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
 
   const handleSeleccionarAtleta = (inscId: string, pesoSugerido: number, obs?: string) => {
     setInscripcionSeleccionadaId(inscId);
@@ -117,53 +295,49 @@ export const PesajeView: React.FC = () => {
     }
   };
 
-  const listaFiltrada = useMemo(
-    () =>
-      inscripciones.filter((insc) => {
-        const at = competidores.find((c) => c.id === insc.competidorId);
-        if (!at) return false;
-        const p = pesajes[insc.id];
-        const intentos = p?.intentosRealizados ?? 0;
+  const handleSubirPesajesFirestore = async () => {
+    setMensajeSync(null);
+    setSubiendoFirestore(true);
+    try {
+      const res = await sincronizarPesajesFirestore();
+      setMensajeSync({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    } finally {
+      setSubiendoFirestore(false);
+    }
+  };
 
-        if (filtroEstado === 'PESADO' && !p?.pesajeAprobado) return false;
-        if (filtroEstado === 'OBSERVADO' && (p?.pesajeAprobado || intentos === 0)) return false;
-        if (filtroEstado === 'PENDIENTE' && (p?.pesajeAprobado || intentos > 0)) return false;
-
-        const query = terminoBusqueda.toLowerCase();
-        return (
-          at.nombre.toLowerCase().includes(query) ||
-          at.apellidos.toLowerCase().includes(query) ||
-          at.ci.toLowerCase().includes(query)
-        );
-      }),
-    [inscripciones, competidores, pesajes, filtroEstado, terminoBusqueda]
-  );
-
-  const gruposPesaje = useMemo(
-    () =>
-      agruparAtletasPorCategoria(
-        listaFiltrada,
-        (insc) => competidores.find((c) => c.id === insc.competidorId),
-        campeonato.fecha,
-        (insc) => insc
-      ),
-    [listaFiltrada, competidores, campeonato.fecha]
-  );
+  const totalRegistrosPesaje = Object.keys(pesajes).length;
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       {/* Cabecera */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl">
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1">
-            Módulo de Control • Submódulo Pesaje
-          </span>
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+              Módulo de Control • Submódulo Pesaje
+            </span>
+            <span
+              className={`inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                pesajesSincronizadosFirestore
+                  ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                  : 'bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+            >
+              <Database className="w-3 h-3" />
+              <span>
+                {pesajesSincronizadosFirestore
+                  ? 'Firestore /pesajes Activo'
+                  : 'Modo Local (sin Firebase Auth)'}
+              </span>
+            </span>
+          </div>
           <h2 className="text-2xl font-black text-white flex items-center space-x-2">
             <Scale className="w-6 h-6 text-amber-400" />
             <span>Mesa de Pesaje Oficial en Báscula</span>
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Validación contra el rango de peso registrado inicialmente y control de intentos parametrizado en el campeonato
+            Solo competidores de modalidad Kyorugui • Validación contra el rango de peso registrado inicialmente y guardado automático en Cloud Firestore
           </p>
         </div>
 
@@ -171,7 +345,7 @@ export const PesajeView: React.FC = () => {
           <div className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-center">
             <span className="text-[10px] text-slate-400 uppercase font-bold block">Pesados</span>
             <span className="text-sm font-black text-emerald-400 font-mono">
-              {totalPesados} / {inscripciones.length}
+              {totalPesados} / {inscripcionesKyorugui.length}
             </span>
           </div>
 
@@ -183,6 +357,31 @@ export const PesajeView: React.FC = () => {
               {intentosMax} {intentosMax === 1 ? 'intento' : 'intentos'}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={handleSubirPesajesFirestore}
+            disabled={subiendoFirestore || !firebaseAuthActivo || totalRegistrosPesaje === 0}
+            title={
+              !firebaseAuthActivo
+                ? 'Inicia sesión con Firebase Auth (Ingreso Oficial) para subir a Firestore'
+                : totalRegistrosPesaje === 0
+                  ? 'Aún no hay registros de pesaje para subir'
+                  : `Subir ${totalRegistrosPesaje} registro(s) de pesaje a Cloud Firestore`
+            }
+            className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition shadow"
+          >
+            {subiendoFirestore ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <CloudUpload className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {subiendoFirestore
+                ? 'Subiendo...'
+                : `Subir Pesajes a Firestore (${totalRegistrosPesaje})`}
+            </span>
+          </button>
 
           <div className="relative flex-1 md:w-60">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
@@ -197,30 +396,126 @@ export const PesajeView: React.FC = () => {
         </div>
       </div>
 
+      {(errorSyncPesajes || mensajeSync) && (
+        <div
+          className={`p-3.5 rounded-xl text-xs flex items-start space-x-2 border ${
+            mensajeSync?.tipo === 'ok' && !errorSyncPesajes
+              ? 'bg-emerald-950/70 border-emerald-700/70 text-emerald-200'
+              : 'bg-rose-950/70 border-rose-700/70 text-rose-200'
+          }`}
+        >
+          {mensajeSync?.tipo === 'ok' && !errorSyncPesajes ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+          )}
+          <span>{errorSyncPesajes || mensajeSync?.texto}</span>
+        </div>
+      )}
+
+      {/* Barra de Filtros: Club, Sexo, Categoría y Estado */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 text-xs font-bold text-slate-200">
+            <Filter className="w-4 h-4 text-amber-400" />
+            <span>Filtros de Pesaje (Kyorugui)</span>
+          </div>
+          {hayFiltrosActivos && (
+            <button
+              type="button"
+              onClick={limpiarFiltros}
+              className="inline-flex items-center space-x-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 bg-slate-950 border border-slate-700 hover:border-amber-600/60 px-2.5 py-1 rounded-lg transition"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Limpiar filtros</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              Club
+            </label>
+            <select
+              value={filtroClubId}
+              onChange={(e) => setFiltroClubId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-blue-500"
+            >
+              <option value="TODOS">Todos los clubes ({opcionesClubes.length})</option>
+              {opcionesClubes.map((cl) => (
+                <option key={cl.id} value={cl.id}>
+                  {cl.nombre} ({cl.total})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              Sexo
+            </label>
+            <select
+              value={filtroSexo}
+              onChange={(e) => setFiltroSexo(e.target.value as 'TODOS' | Genero)}
+              className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-blue-500"
+            >
+              <option value="TODOS">Todos</option>
+              <option value="MASCULINO">Masculino</option>
+              <option value="FEMENINO">Femenino</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              Categoría
+            </label>
+            <select
+              value={filtroCategoria}
+              onChange={(e) => setFiltroCategoria(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-blue-500"
+            >
+              <option value="TODAS">Todas las categorías ({opcionesCategorias.length})</option>
+              {opcionesCategorias.map((cat) => (
+                <option key={cat.clave} value={cat.clave}>
+                  {cat.etiqueta} ({cat.total})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+              Estado
+            </label>
+            <select
+              value={filtroEstado}
+              onChange={(e) =>
+                setFiltroEstado(
+                  e.target.value as 'TODOS' | 'PESADO' | 'OBSERVADO' | 'PENDIENTE'
+                )
+              }
+              className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:border-blue-500"
+            >
+              <option value="TODOS">Todos</option>
+              <option value="PESADO">Pesados</option>
+              <option value="OBSERVADO">Observados</option>
+              <option value="PENDIENTE">Pendientes</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Lista de Atletas */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
           <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 gap-2">
             <h3 className="text-sm font-bold text-white">
-              Inscritos ({listaFiltrada.length})
+              Inscritos Kyorugui ({listaFiltrada.length})
             </h3>
-            <div className="flex items-center space-x-1 text-xs">
-              <Filter className="w-3.5 h-3.5 text-slate-500" />
-              <select
-                value={filtroEstado}
-                onChange={(e) =>
-                  setFiltroEstado(
-                    e.target.value as 'TODOS' | 'PESADO' | 'OBSERVADO' | 'PENDIENTE'
-                  )
-                }
-                className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1 focus:outline-none"
-              >
-                <option value="TODOS">Todos</option>
-                <option value="PESADO">Pesados</option>
-                <option value="OBSERVADO">Observados</option>
-                <option value="PENDIENTE">Pendientes</option>
-              </select>
-            </div>
+            <span className="text-[11px] font-mono text-slate-400">
+              {gruposPesaje.length} {gruposPesaje.length === 1 ? 'categoría' : 'categorías'}
+            </span>
           </div>
 
           <div className="space-y-3 max-h-[560px] overflow-y-auto pr-1">
@@ -390,7 +685,7 @@ export const PesajeView: React.FC = () => {
                 <p className="text-[11px] text-slate-400">
                   {sinIntentosActual
                     ? 'Límite alcanzado: el competidor agotó sus intentos reglamentarios configurados en el campeonato.'
-                    : `Intentos restantes disponibles: ${intentosRestantesActual} (configurable en Gestión → Campeonato).`}
+                    : `Intentos restantes disponibles: ${intentosRestantesActual} (configurable en Configuración → Campeonato).`}
                 </p>
               </div>
 

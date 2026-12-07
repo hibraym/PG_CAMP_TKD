@@ -5,7 +5,13 @@ import { useChampionship } from '@/context/ChampionshipContext';
 import { Trophy, Clock, Bell, UserCheck, Flame, Award } from 'lucide-react';
 
 export const LiveBoardView: React.FC = () => {
-  const { campeonato, combates, rankingClubes, cambiarEstadoCombate } = useChampionship();
+  const {
+    campeonato,
+    combates,
+    rankingClubesKyorugui,
+    rankingClubesPoomsae,
+    cambiarEstadoCombate,
+  } = useChampionship();
 
   // Filtrar combates por tatami
   const tatamis = [1, 2, 3];
@@ -160,13 +166,13 @@ export const LiveBoardView: React.FC = () => {
         </div>
       </div>
 
-      {/* Medallero y Ranking Oficial de Clubes (ADTKDLP) */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg">
+      {/* Medallero y Ranking Oficial de Clubes (ADTKDLP) dividido en Kyorugui y Poomsae */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-5">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-4 border-b border-slate-800 gap-2">
           <div>
             <h3 className="text-lg font-bold text-white flex items-center space-x-2">
               <Award className="w-5 h-5 text-amber-400" />
-              <span>Ranking y Medallero Oficial de Clubes</span>
+              <span>Ranking y Medallero Oficial de Clubes (Kyorugui y Poomsae)</span>
             </h3>
             <p className="text-xs text-slate-400">
               Puntuación reglamentaria: Oro (15 pts), Plata (7 pts), Bronce (3 pts)
@@ -177,47 +183,77 @@ export const LiveBoardView: React.FC = () => {
           </span>
         </div>
 
-        <div className="overflow-x-auto mt-4">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-950 text-slate-400 text-xs uppercase font-semibold">
-              <tr>
-                <th className="py-2.5 px-3">Puesto</th>
-                <th className="py-2.5 px-3">Club / Dojang</th>
-                <th className="py-2.5 px-3">Municipio</th>
-                <th className="py-2.5 px-3 text-center">Oro (15 pts)</th>
-                <th className="py-2.5 px-3 text-center">Plata (7 pts)</th>
-                <th className="py-2.5 px-3 text-center">Bronce (3 pts)</th>
-                <th className="py-2.5 px-3 text-right font-black text-amber-400">Puntaje Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800 text-slate-300">
-              {rankingClubes.map((club, idx) => (
-                <tr key={club.clubId} className="hover:bg-slate-800/50 transition">
-                  <td className="py-2.5 px-3 font-bold">
-                    {idx === 0 ? '🥇 1º' : idx === 1 ? '🥈 2º' : idx === 2 ? '🥉 3º' : `${idx + 1}º`}
-                  </td>
-                  <td className="py-2.5 px-3 font-semibold text-white">
-                    {club.clubNombre}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-400 text-xs">
-                    {club.municipioNombre}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-400">
-                    {club.medallasOro}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-300">
-                    {club.medallasPlata}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-600">
-                    {club.medallasBronce}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono font-black text-amber-400 text-base">
-                    {club.puntosTotales} pts
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+          {[
+            {
+              titulo: 'Ranking Kyorugui (Combate)',
+              badge: 'Kyorugui',
+              badgeClase: 'bg-sky-950/80 text-sky-300 border-sky-700/70',
+              bordeClase: 'border-sky-800/40',
+              lista: rankingClubesKyorugui,
+            },
+            {
+              titulo: 'Ranking Poomsae (Formas)',
+              badge: 'Poomsae',
+              badgeClase: 'bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-700/70',
+              bordeClase: 'border-fuchsia-800/40',
+              lista: rankingClubesPoomsae,
+            },
+          ].map((grupo) => (
+            <div
+              key={grupo.badge}
+              className={`bg-slate-950/60 border ${grupo.bordeClase} rounded-xl p-3.5 space-y-3`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-black text-white">{grupo.titulo}</h4>
+                <span
+                  className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${grupo.badgeClase}`}
+                >
+                  {grupo.badge}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 text-[11px] uppercase font-semibold">
+                    <tr>
+                      <th className="py-2 px-2.5">Puesto</th>
+                      <th className="py-2 px-2.5">Club / Dojang</th>
+                      <th className="py-2 px-2 text-center">Oro</th>
+                      <th className="py-2 px-2 text-center">Plata</th>
+                      <th className="py-2 px-2 text-center">Bronce</th>
+                      <th className="py-2 px-2.5 text-right font-black text-amber-400">Pts</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 text-slate-300">
+                    {grupo.lista.map((club, idx) => (
+                      <tr key={club.clubId} className="hover:bg-slate-800/50 transition">
+                        <td className="py-2 px-2.5 font-bold whitespace-nowrap">
+                          {idx === 0 ? '🥇 1º' : idx === 1 ? '🥈 2º' : idx === 2 ? '🥉 3º' : `${idx + 1}º`}
+                        </td>
+                        <td className="py-2 px-2.5">
+                          <div className="font-semibold text-white">{club.clubNombre}</div>
+                          <div className="text-[10px] text-slate-400">{club.municipioNombre}</div>
+                        </td>
+                        <td className="py-2 px-2 text-center font-mono font-bold text-amber-400">
+                          {club.medallasOro}
+                        </td>
+                        <td className="py-2 px-2 text-center font-mono font-bold text-slate-300">
+                          {club.medallasPlata}
+                        </td>
+                        <td className="py-2 px-2 text-center font-mono font-bold text-amber-600">
+                          {club.medallasBronce}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-mono font-black text-amber-400">
+                          {club.puntosTotales}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

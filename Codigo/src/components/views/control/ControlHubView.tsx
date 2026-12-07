@@ -3,13 +3,17 @@
 import React from 'react';
 import Link from 'next/link';
 import { useChampionship } from '@/context/ChampionshipContext';
+import { detectarModalidadInscripcion } from '@/lib/agruparPorCategoria';
 import { ClipboardCheck, Scale, ShieldCheck, ArrowRight } from 'lucide-react';
 
 export const ControlHubView: React.FC = () => {
   const { inscripciones, pesajes, inspecciones } = useChampionship();
 
-  const pesadosAprobados = inscripciones.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
-  const pendientesPesaje = inscripciones.length - pesadosAprobados;
+  const inscripcionesKyorugui = inscripciones.filter(
+    (i) => detectarModalidadInscripcion(i.categoriaId) === 'KYORUGUI'
+  );
+  const pesadosAprobados = inscripcionesKyorugui.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
+  const pendientesPesaje = inscripcionesKyorugui.length - pesadosAprobados;
 
   const listaInspecciones = Object.values(inspecciones);
   const inspeccionesConformes = listaInspecciones.filter((ins) => ins.conforme).length;
@@ -24,7 +28,7 @@ export const ControlHubView: React.FC = () => {
       icono: Scale,
       colorIcono: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
       colorBorde: 'hover:border-amber-500/60',
-      dato: `${pesadosAprobados} aprobados • ${pendientesPesaje} pendiente(s) de ${inscripciones.length}`,
+      dato: `${pesadosAprobados} aprobados • ${pendientesPesaje} pendiente(s) de ${inscripcionesKyorugui.length} (Kyorugui)`,
       boton: 'Ingresar a Mesa de Pesaje',
     },
     {

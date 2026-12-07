@@ -138,7 +138,7 @@ export const MunicipiosView: React.FC = () => {
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-rose-400 block mb-1">
-            Módulo de Gestión • Submódulo Administración de Municipios
+            Módulo de Configuración • Submódulo Administración de Municipios
           </span>
           <h2 className="text-2xl font-black text-white flex items-center space-x-2">
             <MapPin className="w-6 h-6 text-rose-400" />

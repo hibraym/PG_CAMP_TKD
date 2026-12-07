@@ -872,7 +872,7 @@ export const CampeonatoView: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-              Módulo de Gestión • Submódulo Campeonato
+              Módulo de Configuración • Submódulo Campeonato
             </span>
             <span
               className={`inline-flex items-center space-x-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${

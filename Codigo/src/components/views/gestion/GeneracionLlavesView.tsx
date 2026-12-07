@@ -86,7 +86,7 @@ export const GeneracionLlavesView: React.FC = () => {
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-orange-400 block mb-1">
-            Módulo de Gestión • Submódulo Generación de Llaves
+            Módulo de Configuración • Submódulo Generación de Llaves
           </span>
           <h2 className="text-2xl font-black text-white flex items-center space-x-2">
             <GitBranch className="w-6 h-6 text-orange-400" />
@@ -235,22 +235,43 @@ export const GeneracionLlavesView: React.FC = () => {
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {inscritosCategoria.map(({ insc, atleta, club }) => (
-                <div
-                  key={insc.id}
-                  className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs flex items-center justify-between"
-                >
-                  <div>
-                    <strong className="text-white block">
-                      {atleta!.nombre} {atleta!.apellidos}
-                    </strong>
-                    <span className="text-[11px] text-slate-400">{club!.nombre}</span>
+              {inscritosCategoria.map(({ insc, atleta, club }) => {
+                const esPoomsae = insc.categoriaId.toUpperCase().includes('POOMSAE');
+                const estadoInsc = insc.estado || 'PENDIENTE';
+                const estiloEstado =
+                  estadoInsc === 'APROBADA'
+                    ? 'bg-emerald-950 text-emerald-300 border-emerald-700/70'
+                    : estadoInsc === 'OBSERVADA'
+                      ? 'bg-orange-950 text-orange-300 border-orange-700/70'
+                      : estadoInsc === 'RECHAZADA'
+                        ? 'bg-rose-950 text-rose-300 border-rose-700/70'
+                        : 'bg-amber-950 text-amber-300 border-amber-700/70';
+                return (
+                  <div
+                    key={insc.id}
+                    className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <strong className="text-white block truncate">
+                        {atleta!.nombre} {atleta!.apellidos}
+                      </strong>
+                      <span className="text-[11px] text-slate-400 block truncate">{club!.nombre}</span>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                      {!esPoomsae && (
+                        <span
+                          className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${estiloEstado}`}
+                        >
+                          {estadoInsc}
+                        </span>
+                      )}
+                      <span className="font-mono text-[10px] text-amber-400 font-bold">
+                        {esPoomsae ? atleta!.gradoCinturon : `${atleta!.pesoDeclaradoKg} kg`}
+                      </span>
+                    </div>
                   </div>
-                  <span className="font-mono text-[11px] text-amber-400 font-bold">
-                    {atleta!.pesoDeclaradoKg} kg
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

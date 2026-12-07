@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
-import { agruparAtletasPorCategoria } from '@/lib/agruparPorCategoria';
+import {
+  agruparAtletasPorCategoria,
+  detectarModalidadInscripcion,
+} from '@/lib/agruparPorCategoria';
 import { obtenerRangoPesoInicial } from '@/core/rules/classificationEngine';
-import { ResultadoPesaje } from '@/types';
-import { Scale, ShieldCheck, CheckCircle2, Search, AlertTriangle } from 'lucide-react';
+import { Genero, ResultadoPesaje } from '@/types';
+import { Scale, ShieldCheck, CheckCircle2, Search, AlertTriangle, Filter, RotateCcw } from 'lucide-react';
 
 export const InspectionView: React.FC = () => {
   const { 
@@ -19,9 +22,17 @@ export const InspectionView: React.FC = () => {
     registrarInspeccion 
   } = useChampionship();
 
+  const inscripcionesKyorugui = useMemo(
+    () => inscripciones.filter((i) => detectarModalidadInscripcion(i.categoriaId) === 'KYORUGUI'),
+    [inscripciones]
+  );
+
   const [terminoBusqueda, setTerminoBusqueda] = useState('');
+  const [filtroClubId, setFiltroClubId] = useState<string>('TODOS');
+  const [filtroSexo, setFiltroSexo] = useState<'TODOS' | Genero>('TODOS');
+  const [filtroCategoria, setFiltroCategoria] = useState<string>('TODAS');
   const [inscripcionSeleccionadaId, setInscripcionSeleccionadaId] = useState<string>(
-    inscripciones[0]?.id || ''
+    inscripcionesKyorugui[0]?.id || ''
   );
   const [pesoBalanza, setPesoBalanza] = useState<number>(51.5);
   
@@ -36,7 +47,8 @@ export const InspectionView: React.FC = () => {
   const [resultadoPesaje, setResultadoPesaje] = useState<ResultadoPesaje | null>(null);
 
   const intentosMax = Math.max(1, campeonato.intentosPesajeMax ?? 2);
-  const inscripcionActual = inscripciones.find(i => i.id === inscripcionSeleccionadaId) || inscripciones[0];
+  const inscripcionActual =
+    inscripcionesKyorugui.find(i => i.id === inscripcionSeleccionadaId) || inscripcionesKyorugui[0];
   const atletaActual = inscripcionActual ? competidores.find(c => c.id === inscripcionActual.competidorId) : null;
   const clubActual = atletaActual ? clubes.find(c => c.id === atletaActual.clubId) : null;
   const pesajeActual = inscripcionActual ? pesajes[inscripcionActual.id] : null;
@@ -79,17 +91,95 @@ export const InspectionView: React.FC = () => {
     alert('Inspección de equipo registrada con éxito.');
   };
 
+  const gruposBase = useMemo(
+    () =>
+      agruparAtletasPorCategoria(
+        inscripcionesKyorugui,
+        (insc) => competidores.find((c) => c.id === insc.competidorId),
+        campeonato.fecha,
+        (insc) => insc
+      ),
+    [inscripcionesKyorugui, competidores, campeonato.fecha]
+  );
+
+  const categoriaClavePorInscripcion = useMemo(() => {
+    const mapa = new Map<string, string>();
+    gruposBase.forEach((g) => {
+      g.items.forEach(({ item }) => mapa.set(item.id, g.clave));
+    });
+    return mapa;
+  }, [gruposBase]);
+
+  const opcionesClubes = useMemo(() => {
+    const conteo = new Map<string, number>();
+    inscripcionesKyorugui.forEach((insc) => {
+      const at = competidores.find((c) => c.id === insc.competidorId);
+      const cid = insc.clubId || at?.clubId;
+      if (cid) conteo.set(cid, (conteo.get(cid) || 0) + 1);
+    });
+    return Array.from(conteo.entries())
+      .map(([id, total]) => ({
+        id,
+        nombre: clubes.find((c) => c.id === id)?.nombre || id,
+        total,
+      }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  }, [inscripcionesKyorugui, competidores, clubes]);
+
+  const opcionesCategorias = useMemo(
+    () =>
+      gruposBase
+        .filter((g) => filtroSexo === 'TODOS' || g.genero === filtroSexo)
+        .map((g) => ({
+          clave: g.clave,
+          etiqueta: `${g.titulo} • ${g.genero === 'MASCULINO' ? 'Masc' : 'Fem'} • ${g.categoriaGrado}`,
+          total:
+            filtroClubId === 'TODOS'
+              ? g.items.length
+              : g.items.filter(({ item, competidor }) => (item.clubId || competidor.clubId) === filtroClubId)
+                  .length,
+        }))
+        .filter((opt) => filtroClubId === 'TODOS' || opt.total > 0),
+    [gruposBase, filtroSexo, filtroClubId]
+  );
+
+  useEffect(() => {
+    if (
+      filtroCategoria !== 'TODAS' &&
+      !opcionesCategorias.some((opt) => opt.clave === filtroCategoria)
+    ) {
+      setFiltroCategoria('TODAS');
+    }
+  }, [filtroCategoria, opcionesCategorias]);
+
   const listaFiltrada = useMemo(
     () =>
-      inscripciones.filter(insc => {
+      inscripcionesKyorugui.filter(insc => {
         const at = competidores.find(c => c.id === insc.competidorId);
         if (!at) return false;
-        const query = terminoBusqueda.toLowerCase();
+        if (filtroClubId !== 'TODOS' && (insc.clubId || at.clubId) !== filtroClubId) return false;
+        if (filtroSexo !== 'TODOS' && at.genero !== filtroSexo) return false;
+        if (
+          filtroCategoria !== 'TODAS' &&
+          categoriaClavePorInscripcion.get(insc.id) !== filtroCategoria
+        ) {
+          return false;
+        }
+        const query = terminoBusqueda.trim().toLowerCase();
+        if (!query) return true;
         return at.nombre.toLowerCase().includes(query) || 
                at.apellidos.toLowerCase().includes(query) || 
                at.ci.toLowerCase().includes(query);
       }),
-    [inscripciones, competidores, terminoBusqueda]
+    [
+      inscripcionesKyorugui,
+      competidores,
+      filtroClubId,
+      filtroSexo,
+      filtroCategoria,
+      categoriaClavePorInscripcion,
+      terminoBusqueda,
+    ]
   );
 
   const gruposInspeccion = useMemo(
@@ -102,6 +192,12 @@ export const InspectionView: React.FC = () => {
       ),
     [listaFiltrada, competidores, campeonato.fecha]
   );
+
+  const hayFiltrosActivos =
+    filtroClubId !== 'TODOS' ||
+    filtroSexo !== 'TODOS' ||
+    filtroCategoria !== 'TODAS' ||
+    terminoBusqueda.trim() !== '';
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
@@ -125,6 +221,65 @@ export const InspectionView: React.FC = () => {
             placeholder="Buscar por nombre o CI..."
             className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
           />
+        </div>
+      </div>
+
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center space-x-1.5 text-xs font-bold text-slate-200">
+            <Filter className="w-3.5 h-3.5 text-amber-400" />
+            <span>Filtros (Club, Sexo y Categoría)</span>
+          </span>
+          {hayFiltrosActivos && (
+            <button
+              type="button"
+              onClick={() => {
+                setFiltroClubId('TODOS');
+                setFiltroSexo('TODOS');
+                setFiltroCategoria('TODAS');
+                setTerminoBusqueda('');
+              }}
+              className="inline-flex items-center space-x-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 bg-slate-950 border border-slate-700 px-2 py-1 rounded-lg transition"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Limpiar</span>
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+          <select
+            value={filtroClubId}
+            onChange={(e) => setFiltroClubId(e.target.value)}
+            className="bg-slate-950 border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500"
+          >
+            <option value="TODOS">Todos los clubes ({opcionesClubes.length})</option>
+            {opcionesClubes.map((cl) => (
+              <option key={cl.id} value={cl.id}>
+                {cl.nombre} ({cl.total})
+              </option>
+            ))}
+          </select>
+          <select
+            value={filtroSexo}
+            onChange={(e) => setFiltroSexo(e.target.value as 'TODOS' | Genero)}
+            className="bg-slate-950 border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500"
+          >
+            <option value="TODOS">Todos los sexos</option>
+            <option value="MASCULINO">Masculino</option>
+            <option value="FEMENINO">Femenino</option>
+          </select>
+          <select
+            value={filtroCategoria}
+            onChange={(e) => setFiltroCategoria(e.target.value)}
+            className="sm:col-span-2 bg-slate-950 border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500"
+          >
+            <option value="TODAS">Todas las categorías ({opcionesCategorias.length})</option>
+            {opcionesCategorias.map((cat) => (
+              <option key={cat.clave} value={cat.clave}>
+                {cat.etiqueta} ({cat.total})
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

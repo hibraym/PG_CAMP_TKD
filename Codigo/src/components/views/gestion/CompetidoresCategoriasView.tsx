@@ -5,7 +5,6 @@ import { useChampionship } from '@/context/ChampionshipContext';
 import {
   CategoriaGrado,
   Genero,
-  Modalidad,
   RangoEdad,
 } from '@/types';
 import {
@@ -52,13 +51,6 @@ const ETIQUETA_RANGO_EDAD: Record<RangoEdad, string> = {
   MASTER_PLUS55: 'Master +55 (55+)',
 };
 
-const ESTILO_ESTADO_INSC: Record<string, string> = {
-  APROBADA: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
-  PENDIENTE: 'bg-amber-950/80 text-amber-300 border-amber-700/60',
-  OBSERVADA: 'bg-orange-950/80 text-orange-300 border-orange-700/60',
-  RECHAZADA: 'bg-rose-950/80 text-rose-300 border-rose-700/60',
-};
-
 export const CompetidoresCategoriasView: React.FC = () => {
   const {
     campeonato,
@@ -75,9 +67,8 @@ export const CompetidoresCategoriasView: React.FC = () => {
 
   const esAdmin = usuarioActual.rol === 'ADMINISTRADOR';
 
-  // Filtros
+  // Filtros (exclusivos de la modalidad Poomsae / Formas)
   const [busqueda, setBusqueda] = useState('');
-  const [filtroModalidad, setFiltroModalidad] = useState<'TODAS' | Modalidad>('TODAS');
   const [filtroGenero, setFiltroGenero] = useState<'TODOS' | Genero>('TODOS');
   const [filtroGrado, setFiltroGrado] = useState<'TODOS' | CategoriaGrado>('TODOS');
   const [filtroEdad, setFiltroEdad] = useState<'TODOS' | RangoEdad>('TODOS');
@@ -95,25 +86,33 @@ export const CompetidoresCategoriasView: React.FC = () => {
   const [inscripcionEditandoId, setInscripcionEditandoId] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
-  // Agrupación completa para conteos globales
+  // Solo inscripciones de POOMSAE (Formas) — nunca incluye atletas de Kyorugui
+  const inscripcionesPoomsae = useMemo(
+    () =>
+      inscripciones.filter((insc) =>
+        insc.categoriaId.toUpperCase().includes('POOMSAE')
+      ),
+    [inscripciones]
+  );
+
+  // Agrupación completa exclusiva de Poomsae
   const todosLosGrupos = useMemo(
     () =>
       agruparAtletasPorCategoria(
-        inscripciones,
+        inscripcionesPoomsae,
         (insc) => competidores.find((c) => c.id === insc.competidorId),
         campeonato.fecha,
         (insc) => insc
-      ),
-    [inscripciones, competidores, campeonato.fecha]
+      ).filter((g) => g.modalidad === 'POOMSAE'),
+    [inscripcionesPoomsae, competidores, campeonato.fecha]
   );
 
-  // Aplicar filtros sobre los competidores y categorías
+  // Aplicar filtros sobre los competidores y categorías de Poomsae
   const gruposFiltrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
 
     return todosLosGrupos
       .filter((grupo) => {
-        if (filtroModalidad !== 'TODAS' && grupo.modalidad !== filtroModalidad) return false;
         if (filtroGenero !== 'TODOS' && grupo.genero !== filtroGenero) return false;
         if (filtroGrado !== 'TODOS' && grupo.categoriaGrado !== filtroGrado) return false;
         if (filtroEdad !== 'TODOS' && grupo.rangoEdad !== filtroEdad) return false;
@@ -141,7 +140,6 @@ export const CompetidoresCategoriasView: React.FC = () => {
   }, [
     todosLosGrupos,
     busqueda,
-    filtroModalidad,
     filtroGenero,
     filtroGrado,
     filtroEdad,
@@ -160,10 +158,7 @@ export const CompetidoresCategoriasView: React.FC = () => {
     return ids.size;
   }, [gruposFiltrados]);
 
-  const gruposPoomsaeVisibles = useMemo(
-    () => gruposFiltrados.filter((g) => g.modalidad === 'POOMSAE'),
-    [gruposFiltrados]
-  );
+  const gruposPoomsaeVisibles = gruposFiltrados;
 
   const categoriasSorteadasCount = useMemo(
     () => gruposPoomsaeVisibles.filter((g) => Boolean(sorteosFormas[g.clave])).length,
@@ -172,7 +167,6 @@ export const CompetidoresCategoriasView: React.FC = () => {
 
   const hayFiltrosActivos =
     Boolean(busqueda.trim()) ||
-    filtroModalidad !== 'TODAS' ||
     filtroGenero !== 'TODOS' ||
     filtroGrado !== 'TODOS' ||
     filtroEdad !== 'TODOS' ||
@@ -180,7 +174,6 @@ export const CompetidoresCategoriasView: React.FC = () => {
 
   const limpiarFiltros = () => {
     setBusqueda('');
-    setFiltroModalidad('TODAS');
     setFiltroGenero('TODOS');
     setFiltroGrado('TODOS');
     setFiltroEdad('TODOS');
@@ -291,7 +284,7 @@ export const CompetidoresCategoriasView: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider text-fuchsia-400">
-              Módulo de Gestión • Competidores y Formas (Poomsae)
+              Módulo de Configuración • Competidores y Formas (Poomsae)
             </span>
             <span
               className={`inline-flex items-center space-x-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
@@ -310,12 +303,11 @@ export const CompetidoresCategoriasView: React.FC = () => {
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white flex items-center space-x-2.5">
             <Layers className="w-6 h-6 text-fuchsia-400 flex-shrink-0" />
-            <span>Competidores por Categorías y Sorteo de Formas</span>
+            <span>Listado de Formas (Poomsae) y Sorteo</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl">
-            Listado oficial de atletas agrupados por categoría reglamentaria WT / FBT para{' '}
-            <strong className="text-amber-300">{campeonato.nombre}</strong>. El Administrador puede
-            ajustar datos de cada competidor con recálculo automático y sortear las formas obligatorias de Poomsae por categoría.
+            Listado exclusivo de atletas inscritos en <strong className="text-fuchsia-300">Poomsae (Formas)</strong> agrupados por categoría reglamentaria WT / FBT para{' '}
+            <strong className="text-amber-300">{campeonato.nombre}</strong> (no incluye atletas inscritos solo en Kyorugui).
           </p>
         </div>
 
@@ -378,12 +370,12 @@ export const CompetidoresCategoriasView: React.FC = () => {
           </div>
           <div>
             <span className="text-[10px] uppercase font-bold text-slate-400 block">
-              Competidores
+              Competidores Poomsae
             </span>
             <strong className="text-xl font-black text-white">
               {totalAtletasFiltrados}
               {hayFiltrosActivos && (
-                <span className="text-xs font-normal text-slate-400"> / {inscripciones.length}</span>
+                <span className="text-xs font-normal text-slate-400"> / {inscripcionesPoomsae.length}</span>
               )}
             </strong>
           </div>
@@ -395,7 +387,7 @@ export const CompetidoresCategoriasView: React.FC = () => {
           </div>
           <div>
             <span className="text-[10px] uppercase font-bold text-slate-400 block">
-              Categorías Listadas
+              Categorías Poomsae
             </span>
             <strong className="text-xl font-black text-white">{gruposFiltrados.length}</strong>
           </div>
@@ -476,28 +468,17 @@ export const CompetidoresCategoriasView: React.FC = () => {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
           <div className="sm:col-span-2 lg:col-span-2 relative">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
             <input
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar atleta, C.I., club, cinturón..."
+              placeholder="Buscar atleta Poomsae, C.I., club, cinturón..."
               className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-white focus:outline-none focus:border-fuchsia-500"
             />
           </div>
-
-          <select
-            value={filtroModalidad}
-            onChange={(e) => setFiltroModalidad(e.target.value as 'TODAS' | Modalidad)}
-            aria-label="Filtrar por modalidad"
-            className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-fuchsia-500"
-          >
-            <option value="TODAS">Modalidad: Todas</option>
-            <option value="POOMSAE">Solo POOMSAE</option>
-            <option value="KYORUGUI">Solo KYORUGUI</option>
-          </select>
 
           <select
             value={filtroGenero}
@@ -561,10 +542,12 @@ export const CompetidoresCategoriasView: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
           <Users className="w-10 h-10 text-slate-600 mx-auto" />
           <p className="text-sm font-bold text-slate-300">
-            No se encontraron competidores para los filtros seleccionados.
+            {inscripcionesPoomsae.length === 0
+              ? 'Aún no hay atletas inscritos en la modalidad Poomsae (Formas) en este campeonato.'
+              : 'No se encontraron atletas de Poomsae para los filtros seleccionados.'}
           </p>
           <p className="text-xs text-slate-500">
-            Prueba limpiando los filtros o registra nuevos atletas desde Inscripción de Atletas.
+            En este listado solo se muestran competidores de Poomsae (Formas). Los atletas de Kyorugui no aparecen aquí.
           </p>
         </div>
       ) : (
@@ -804,8 +787,6 @@ export const CompetidoresCategoriasView: React.FC = () => {
                         <th className="py-2.5 px-3 text-center">Edad (Inicio)</th>
                         <th className="py-2.5 px-3">Club / Dojang</th>
                         <th className="py-2.5 px-3">Cinturón</th>
-                        <th className="py-2.5 px-3 text-right">Peso (kg)</th>
-                        <th className="py-2.5 px-3 text-center">Estado</th>
                         {esAdmin && <th className="py-2.5 px-3 text-right print:hidden">Ajustes</th>}
                       </tr>
                     </thead>
@@ -840,19 +821,6 @@ export const CompetidoresCategoriasView: React.FC = () => {
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-slate-200">{at.gradoCinturon}</td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-200 whitespace-nowrap">
-                              {at.pesoDeclaradoKg > 0 ? `${at.pesoDeclaradoKg.toFixed(1)} kg` : 'Libre'}
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <span
-                                className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                  ESTILO_ESTADO_INSC[insc.estado] ||
-                                  'bg-slate-800 text-slate-300 border-slate-700'
-                                }`}
-                              >
-                                {insc.estado}
-                              </span>
-                            </td>
                             {esAdmin && (
                               <td className="py-2.5 px-3 text-right print:hidden">
                                 <div className="inline-flex items-center justify-end gap-1.5">

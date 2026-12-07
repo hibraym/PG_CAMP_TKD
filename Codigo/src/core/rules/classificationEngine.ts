@@ -456,7 +456,7 @@ export function obtenerRangoPesoInicial(params: {
   const catIdUpper = (params.categoriaId || '').toUpperCase();
 
   // Poomsae o categoría libre no restringe peso
-  if (catIdUpper.startsWith('POOMSAE_') || catIdUpper.endsWith('_LIBRE')) {
+  if (catIdUpper.includes('POOMSAE') || catIdUpper.endsWith('_LIBRE')) {
     return {
       tieneLimitePeso: false,
       pesoMinKg: 0,
@@ -481,10 +481,13 @@ export function obtenerRangoPesoInicial(params: {
   const divisiones = obtenerDivisionesPeso(clasificacionInicial.rangoEdad, params.genero);
 
   // 2. Buscar la división exacta correspondiente a la categoría registrada inicialmente (categoriaId)
+  // Ordenar por longitud de nombre descendente para evitar que 'LIGHT' capture prefijos como
+  // 'LIGHT_MIDDLE', 'LIGHT_WELTER' o 'LIGHT_HEAVY'
   const prefijoRango = `${clasificacionInicial.rangoEdad}_`;
-  const divisionPorId = divisiones.find(
-    (d) => catIdUpper === `${prefijoRango}${d.nombre}` || catIdUpper.startsWith(`${prefijoRango}${d.nombre}_`)
-  );
+  const divisionesOrdenadas = [...divisiones].sort((a, b) => b.nombre.length - a.nombre.length);
+  const divisionPorId =
+    divisionesOrdenadas.find((d) => catIdUpper === `${prefijoRango}${d.nombre}`) ||
+    divisionesOrdenadas.find((d) => catIdUpper.startsWith(`${prefijoRango}${d.nombre}_`));
 
   // 3. Si no coincide por prefijo de rango actual, intentar buscar por cualquier coincidencia en categorías personalizadas
   const categoriaCatalogo = params.categorias?.find(

@@ -191,7 +191,7 @@ export const ClubsView: React.FC = () => {
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400 block mb-1">
-            Módulo de Gestión • Submódulo Administración de Clubs
+            Módulo de Configuración • Submódulo Administración de Clubs
           </span>
           <h2 className="text-2xl font-black text-white flex items-center space-x-2">
             <Building2 className="w-6 h-6 text-cyan-400" />

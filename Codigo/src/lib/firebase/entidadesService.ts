@@ -1,4 +1,4 @@
-// Servicio Cloud Firestore para Clubes, Municipios (Asociaciones), Usuarios, Competidores, Inscripciones y Combates
+// Servicio Cloud Firestore para Clubes, Municipios (Asociaciones), Usuarios, Competidores, Inscripciones, Combates y Pesajes
 // Colecciones:
 //   - /clubes/{clubId}
 //   - /asociaciones/{asocId}
@@ -6,6 +6,7 @@
 //   - /competidores/{competidorId}
 //   - /inscripciones/{inscripcionId}
 //   - /combates/{combateId}
+//   - /pesajes/{pesajeId}
 
 import {
   collection,
@@ -22,6 +23,7 @@ import {
 } from './authService';
 import { separarNombreUsuario } from '@/lib/usuarioNombre';
 import {
+  AcreditacionPesaje,
   AsociacionMunicipal,
   CategoriaGrado,
   Club,
@@ -29,8 +31,10 @@ import {
   Competidor,
   EstadoCombate,
   EstadoInscripcion,
+  EstadoPesoPesaje,
   Genero,
   Inscripcion,
+  IntentoPesaje,
   Usuario,
 } from '@/types';
 
@@ -40,6 +44,7 @@ const COLECCION_USUARIOS = 'usuarios';
 const COLECCION_COMPETIDORES = 'competidores';
 const COLECCION_INSCRIPCIONES = 'inscripciones';
 const COLECCION_COMBATES = 'combates';
+const COLECCION_PESAJES = 'pesajes';
 
 // ============================================================================
 // 1. CLUBES (/clubes/{clubId})
@@ -506,6 +511,28 @@ export async function eliminarInscripcionYCompetidorFirestore(
   await batch.commit();
 }
 
+export async function eliminarInscripcionesYCompetidoresFirestore(
+  inscripcionIds: string[],
+  competidorIds: string[]
+): Promise<void> {
+  if (!esFirebaseConfigurado() || !db) return;
+
+  const operaciones: Array<{ coleccion: string; id: string }> = [
+    ...inscripcionIds.map((id) => ({ coleccion: COLECCION_INSCRIPCIONES, id })),
+    ...competidorIds.map((id) => ({ coleccion: COLECCION_COMPETIDORES, id })),
+  ];
+
+  const TAMANO_LOTE = 400;
+  for (let i = 0; i < operaciones.length; i += TAMANO_LOTE) {
+    const chunk = operaciones.slice(i, i + TAMANO_LOTE);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      batch.delete(doc(db, op.coleccion, op.id));
+    }
+    await batch.commit();
+  }
+}
+
 // ============================================================================
 // 6. COMBATES Y RESULTADOS (/combates/{combateId}) — Aislados por campeonatoId
 // ============================================================================
@@ -637,4 +664,184 @@ export async function reemplazarCombatesCategoriaFirestore(
     batch.set(doc(db, COLECCION_COMBATES, c.id), serializarCombateFirestore(c));
   }
   await batch.commit();
+}
+
+// ============================================================================
+// 7. PESAJES OFICIALES (/pesajes/{pesajeId})
+// ============================================================================
+
+const ESTADOS_PESO_VALIDOS: EstadoPesoPesaje[] = ['CONFORME', 'FALTA_PESO', 'SOBRA_PESO'];
+
+function serializarPesajeFirestore(p: AcreditacionPesaje) {
+  const estadoPeso: EstadoPesoPesaje =
+    p.estadoPeso && ESTADOS_PESO_VALIDOS.includes(p.estadoPeso)
+      ? p.estadoPeso
+      : p.pesajeAprobado
+        ? 'CONFORME'
+        : 'SOBRA_PESO';
+
+  const historialIntentos = Array.isArray(p.historialIntentos)
+    ? p.historialIntentos.map((intento, idx) => ({
+        numero: Number.isFinite(intento.numero) ? Math.round(intento.numero) : idx + 1,
+        pesoKg: Number.isFinite(intento.pesoKg) ? Number(intento.pesoKg.toFixed(2)) : 0,
+        resultado: ESTADOS_PESO_VALIDOS.includes(intento.resultado)
+          ? intento.resultado
+          : 'CONFORME',
+        diferenciaKg: Number.isFinite(intento.diferenciaKg)
+          ? Number(intento.diferenciaKg.toFixed(2))
+          : 0,
+        fechaHora: (intento.fechaHora || '').trim().slice(0, 40),
+        observaciones: intento.observaciones?.trim().slice(0, 200) || null,
+      }))
+    : [];
+
+  return {
+    id: (p.id || `PES_${p.inscripcionId}`).trim().slice(0, 160),
+    inscripcionId: p.inscripcionId.trim().slice(0, 140),
+    pesoOficialKg: Number.isFinite(p.pesoOficialKg) ? Number(p.pesoOficialKg.toFixed(2)) : 0,
+    pesajeAprobado: Boolean(p.pesajeAprobado),
+    carnetIdentidadVerificado: p.carnetIdentidadVerificado !== false,
+    certificadoGradoVerificado: p.certificadoGradoVerificado !== false,
+    cartaDeslindeFirmada: p.cartaDeslindeFirmada !== false,
+    habilitado: Boolean(p.habilitado),
+    observaciones: p.observaciones?.trim().slice(0, 300) || null,
+    fechaPesaje: p.fechaPesaje?.trim().slice(0, 40) || null,
+    intentosRealizados:
+      typeof p.intentosRealizados === 'number' && Number.isFinite(p.intentosRealizados)
+        ? Math.max(0, Math.round(p.intentosRealizados))
+        : historialIntentos.length,
+    historialIntentos,
+    estadoPeso,
+    diferenciaPesoKg:
+      typeof p.diferenciaPesoKg === 'number' && Number.isFinite(p.diferenciaPesoKg)
+        ? Number(p.diferenciaPesoKg.toFixed(2))
+        : 0,
+    descalificadoPorPesaje: Boolean(p.descalificadoPorPesaje),
+    actualizadoEn: new Date().toISOString(),
+  };
+}
+
+function deserializarPesajeFirestore(
+  docId: string,
+  data: Record<string, any>
+): AcreditacionPesaje {
+  const inscripcionId =
+    typeof data.inscripcionId === 'string' && data.inscripcionId
+      ? data.inscripcionId
+      : docId.replace(/^PES_/, '');
+
+  const estadoPesoRaw = typeof data.estadoPeso === 'string' ? data.estadoPeso : 'CONFORME';
+  const estadoPeso: EstadoPesoPesaje = ESTADOS_PESO_VALIDOS.includes(
+    estadoPesoRaw as EstadoPesoPesaje
+  )
+    ? (estadoPesoRaw as EstadoPesoPesaje)
+    : data.pesajeAprobado
+      ? 'CONFORME'
+      : 'SOBRA_PESO';
+
+  const historialIntentos: IntentoPesaje[] = Array.isArray(data.historialIntentos)
+    ? data.historialIntentos.map((item: any, idx: number) => ({
+        numero: typeof item?.numero === 'number' && Number.isFinite(item.numero) ? item.numero : idx + 1,
+        pesoKg: typeof item?.pesoKg === 'number' && Number.isFinite(item.pesoKg) ? item.pesoKg : 0,
+        resultado: ESTADOS_PESO_VALIDOS.includes(item?.resultado)
+          ? (item.resultado as EstadoPesoPesaje)
+          : 'CONFORME',
+        diferenciaKg:
+          typeof item?.diferenciaKg === 'number' && Number.isFinite(item.diferenciaKg)
+            ? item.diferenciaKg
+            : 0,
+        fechaHora: typeof item?.fechaHora === 'string' ? item.fechaHora : '',
+        observaciones:
+          typeof item?.observaciones === 'string' && item.observaciones.trim()
+            ? item.observaciones.trim()
+            : undefined,
+      }))
+    : [];
+
+  return {
+    id: typeof data.id === 'string' && data.id ? data.id : docId,
+    inscripcionId,
+    pesoOficialKg:
+      typeof data.pesoOficialKg === 'number' && Number.isFinite(data.pesoOficialKg)
+        ? data.pesoOficialKg
+        : 0,
+    pesajeAprobado: Boolean(data.pesajeAprobado),
+    carnetIdentidadVerificado: data.carnetIdentidadVerificado !== false,
+    certificadoGradoVerificado: data.certificadoGradoVerificado !== false,
+    cartaDeslindeFirmada: data.cartaDeslindeFirmada !== false,
+    habilitado: Boolean(data.habilitado),
+    observaciones:
+      typeof data.observaciones === 'string' && data.observaciones.trim()
+        ? data.observaciones.trim()
+        : undefined,
+    fechaPesaje:
+      typeof data.fechaPesaje === 'string' && data.fechaPesaje.trim()
+        ? data.fechaPesaje.trim()
+        : undefined,
+    intentosRealizados:
+      typeof data.intentosRealizados === 'number' && Number.isFinite(data.intentosRealizados)
+        ? data.intentosRealizados
+        : historialIntentos.length,
+    historialIntentos,
+    estadoPeso,
+    diferenciaPesoKg:
+      typeof data.diferenciaPesoKg === 'number' && Number.isFinite(data.diferenciaPesoKg)
+        ? data.diferenciaPesoKg
+        : 0,
+    descalificadoPorPesaje: Boolean(data.descalificadoPorPesaje),
+  };
+}
+
+export function suscribirPesajesFirestore(
+  onData: (pesajesMap: Record<string, AcreditacionPesaje>) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!esFirebaseConfigurado() || !db) return () => {};
+
+  return onSnapshot(
+    collection(db, COLECCION_PESAJES),
+    (snapshot) => {
+      const mapa: Record<string, AcreditacionPesaje> = {};
+      snapshot.docs.forEach((d) => {
+        const p = deserializarPesajeFirestore(d.id, d.data());
+        if (p.inscripcionId) {
+          mapa[p.inscripcionId] = p;
+        }
+      });
+      onData(mapa);
+    },
+    (err) => {
+      console.warn('Error al suscribirse a /pesajes en Firestore:', err);
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function guardarPesajeFirestore(pesaje: AcreditacionPesaje): Promise<void> {
+  if (!esFirebaseConfigurado() || !db) return;
+  const docId = (pesaje.id || `PES_${pesaje.inscripcionId}`).trim().slice(0, 160);
+  await setDoc(doc(db, COLECCION_PESAJES, docId), serializarPesajeFirestore({ ...pesaje, id: docId }));
+}
+
+export async function eliminarPesajeFirestore(inscripcionId: string): Promise<void> {
+  if (!esFirebaseConfigurado() || !db) return;
+  const docId = `PES_${inscripcionId}`.trim().slice(0, 160);
+  await deleteDoc(doc(db, COLECCION_PESAJES, docId));
+}
+
+export async function migrarPesajesAFirestore(
+  pesajes: AcreditacionPesaje[]
+): Promise<number> {
+  if (!esFirebaseConfigurado() || !db || pesajes.length === 0) return 0;
+  const TAMANO_LOTE = 400;
+  for (let i = 0; i < pesajes.length; i += TAMANO_LOTE) {
+    const chunk = pesajes.slice(i, i + TAMANO_LOTE);
+    const batch = writeBatch(db);
+    for (const p of chunk) {
+      const docId = (p.id || `PES_${p.inscripcionId}`).trim().slice(0, 160);
+      batch.set(doc(db, COLECCION_PESAJES, docId), serializarPesajeFirestore({ ...p, id: docId }));
+    }
+    await batch.commit();
+  }
+  return pesajes.length;
 }

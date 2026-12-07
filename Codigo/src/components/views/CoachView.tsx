@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useChampionship } from '@/context/ChampionshipContext';
 import {
   UserPlus,
@@ -51,6 +51,7 @@ export const CoachView: React.FC = () => {
     agregarCompetidoresMasivo,
     editarInscripcionAtleta,
     eliminarInscripcionAtleta,
+    eliminarInscripcionesMasivo,
   } = useChampionship();
 
   const esInstructor = usuarioActual.rol === 'INSTRUCTOR';
@@ -252,6 +253,11 @@ export const CoachView: React.FC = () => {
 
   const [filtroCategoriaNomina, setFiltroCategoriaNomina] = useState<string>('TODAS');
   const [categoriasColapsadas, setCategoriasColapsadas] = useState<Record<string, boolean>>({});
+  const [seleccionadosIds, setSeleccionadosIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSeleccionadosIds([]);
+  }, [clubEfectivoId, campeonato.id]);
 
   const gruposCategoriasClub = useMemo(
     () =>
@@ -268,6 +274,73 @@ export const CoachView: React.FC = () => {
     if (filtroCategoriaNomina === 'TODAS') return gruposCategoriasClub;
     return gruposCategoriasClub.filter((g) => g.clave === filtroCategoriaNomina);
   }, [gruposCategoriasClub, filtroCategoriaNomina]);
+
+  const inscripcionesVisiblesIds = useMemo(
+    () => gruposVisibles.flatMap((g) => g.items.map(({ item }) => item.id)),
+    [gruposVisibles]
+  );
+
+  const seleccionadosSet = useMemo(() => new Set(seleccionadosIds), [seleccionadosIds]);
+
+  const seleccionadosVisibles = useMemo(
+    () => inscripcionesVisiblesIds.filter((id) => seleccionadosSet.has(id)),
+    [inscripcionesVisiblesIds, seleccionadosSet]
+  );
+
+  const todosVisiblesMarcados =
+    inscripcionesVisiblesIds.length > 0 &&
+    seleccionadosVisibles.length === inscripcionesVisiblesIds.length;
+  const algunosVisiblesMarcados =
+    seleccionadosVisibles.length > 0 && !todosVisiblesMarcados;
+
+  const toggleMarcarInscripcion = (inscripcionId: string) => {
+    setSeleccionadosIds((prev) =>
+      prev.includes(inscripcionId)
+        ? prev.filter((id) => id !== inscripcionId)
+        : [...prev, inscripcionId]
+    );
+  };
+
+  const toggleMarcarGrupo = (idsGrupo: string[]) => {
+    const todosMarcadosEnGrupo =
+      idsGrupo.length > 0 && idsGrupo.every((id) => seleccionadosSet.has(id));
+    setSeleccionadosIds((prev) => {
+      if (todosMarcadosEnGrupo) {
+        const grupoSet = new Set(idsGrupo);
+        return prev.filter((id) => !grupoSet.has(id));
+      }
+      const combinado = new Set(prev);
+      idsGrupo.forEach((id) => combinado.add(id));
+      return Array.from(combinado);
+    });
+  };
+
+  const toggleMarcarTodosVisibles = () => {
+    if (todosVisiblesMarcados) {
+      const visiblesSet = new Set(inscripcionesVisiblesIds);
+      setSeleccionadosIds((prev) => prev.filter((id) => !visiblesSet.has(id)));
+    } else {
+      const combinado = new Set(seleccionadosIds);
+      inscripcionesVisiblesIds.forEach((id) => combinado.add(id));
+      setSeleccionadosIds(Array.from(combinado));
+    }
+  };
+
+  const handleEliminarSeleccionados = () => {
+    if (!puedeRegistrarOImportar || seleccionadosVisibles.length === 0) return;
+    const total = seleccionadosVisibles.length;
+    const confirmado = window.confirm(
+      `¿Confirmas borrar ${total === 1 ? 'el atleta marcado' : `los ${total} atletas marcados`} de la nómina?`
+    );
+    if (!confirmado) return;
+
+    const res = eliminarInscripcionesMasivo(seleccionadosVisibles);
+    setMensajeEdicion({ tipo: res.exito ? 'ok' : 'error', texto: res.mensaje });
+    if (res.exito) {
+      const eliminadosSet = new Set(seleccionadosVisibles);
+      setSeleccionadosIds((prev) => prev.filter((id) => !eliminadosSet.has(id)));
+    }
+  };
 
   const toggleCategoriaColapsada = (clave: string) => {
     setCategoriasColapsadas((prev) => ({ ...prev, [clave]: !prev[clave] }));
@@ -850,6 +923,45 @@ export const CoachView: React.FC = () => {
             </div>
           </div>
 
+          {puedeRegistrarOImportar && inscripcionesVisiblesIds.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs">
+              <label className="inline-flex items-center space-x-2 cursor-pointer select-none text-slate-200 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={todosVisiblesMarcados}
+                  ref={(el) => {
+                    if (el) el.indeterminate = algunosVisiblesMarcados;
+                  }}
+                  onChange={toggleMarcarTodosVisibles}
+                  className="w-4 h-4 rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500 focus:ring-offset-0 cursor-pointer"
+                />
+                <span>
+                  {todosVisiblesMarcados ? 'Desmarcar todo' : 'Marcar todo'} ({inscripcionesVisiblesIds.length})
+                </span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                {seleccionadosVisibles.length > 0 && (
+                  <span className="text-[11px] font-bold text-rose-300 bg-rose-950/70 border border-rose-800/70 px-2.5 py-1 rounded-lg">
+                    {seleccionadosVisibles.length}{' '}
+                    {seleccionadosVisibles.length === 1 ? 'marcado' : 'marcados'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={seleccionadosVisibles.length === 0}
+                  onClick={handleEliminarSeleccionados}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-[11px] transition shadow-sm"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    Borrar marcados{seleccionadosVisibles.length > 0 ? ` (${seleccionadosVisibles.length})` : ''}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {gruposVisibles.length === 0 ? (
             <div className="text-center py-10 text-xs text-slate-500 bg-slate-950/60 border border-slate-800 rounded-xl">
               No hay deportistas registrados en este club todavía.
@@ -858,6 +970,11 @@ export const CoachView: React.FC = () => {
             <div className="space-y-4">
               {gruposVisibles.map((grupo) => {
                 const colapsado = Boolean(categoriasColapsadas[grupo.clave]);
+                const idsGrupo = grupo.items.map(({ item }) => item.id);
+                const marcadosEnGrupo = idsGrupo.filter((id) => seleccionadosSet.has(id)).length;
+                const todosGrupoMarcados =
+                  idsGrupo.length > 0 && marcadosEnGrupo === idsGrupo.length;
+                const algunosGrupoMarcados = marcadosEnGrupo > 0 && !todosGrupoMarcados;
                 return (
                   <div
                     key={grupo.clave}
@@ -915,6 +1032,21 @@ export const CoachView: React.FC = () => {
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-950/60 text-slate-400 uppercase font-semibold text-[10px]">
                             <tr>
+                              {puedeRegistrarOImportar && (
+                                <th className="py-2 px-3 w-10 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={todosGrupoMarcados}
+                                    ref={(el) => {
+                                      if (el) el.indeterminate = algunosGrupoMarcados;
+                                    }}
+                                    onChange={() => toggleMarcarGrupo(idsGrupo)}
+                                    aria-label={`Marcar todos en ${grupo.titulo}`}
+                                    title="Marcar/desmarcar esta categoría"
+                                    className="w-3.5 h-3.5 rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500 focus:ring-offset-0 cursor-pointer"
+                                  />
+                                </th>
+                              )}
                               <th className="py-2 px-3">Atleta</th>
                               <th className="py-2 px-3 text-center">Edad (Inicio) / F. Nac.</th>
                               <th className="py-2 px-3">Peso</th>
@@ -931,8 +1063,27 @@ export const CoachView: React.FC = () => {
                                 c.fechaNacimiento,
                                 campeonato.fecha
                               );
+                              const estaMarcado = seleccionadosSet.has(inscAtleta.id);
                               return (
-                                <tr key={inscAtleta.id} className="hover:bg-slate-800/40 transition">
+                                <tr
+                                  key={inscAtleta.id}
+                                  className={`transition ${
+                                    estaMarcado
+                                      ? 'bg-rose-950/25 hover:bg-rose-950/35'
+                                      : 'hover:bg-slate-800/40'
+                                  }`}
+                                >
+                                  {puedeRegistrarOImportar && (
+                                    <td className="py-2.5 px-3 text-center">
+                                      <input
+                                        type="checkbox"
+                                        checked={estaMarcado}
+                                        onChange={() => toggleMarcarInscripcion(inscAtleta.id)}
+                                        aria-label={`Seleccionar a ${c.nombre} ${c.apellidos}`}
+                                        className="w-3.5 h-3.5 rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500 focus:ring-offset-0 cursor-pointer"
+                                      />
+                                    </td>
+                                  )}
                                   <td className="py-2.5 px-3">
                                     <div className="font-semibold text-white">
                                       {c.nombre} {c.apellidos}
@@ -958,10 +1109,23 @@ export const CoachView: React.FC = () => {
                                       {c.gradoCinturon}
                                     </span>
                                   </td>
-                                  <td className="py-2.5 px-3 text-center">
-                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">
-                                      {inscAtleta?.estado || 'REGISTRADO'}
-                                    </span>
+                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                    {(() => {
+                                      const est = inscAtleta?.estado || 'PENDIENTE';
+                                      const cls =
+                                        est === 'APROBADA'
+                                          ? 'bg-emerald-950 text-emerald-300 border-emerald-700/70'
+                                          : est === 'OBSERVADA'
+                                            ? 'bg-orange-950 text-orange-300 border-orange-700/70'
+                                            : est === 'RECHAZADA'
+                                              ? 'bg-rose-950 text-rose-300 border-rose-700/70'
+                                              : 'bg-amber-950 text-amber-300 border-amber-700/70';
+                                      return (
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${cls}`}>
+                                          {est}
+                                        </span>
+                                      );
+                                    })()}
                                   </td>
                                   {permisoEdicionCongresillo.enCongresillo && (
                                     <td className="py-2.5 px-3 text-right whitespace-nowrap">

@@ -1,9 +1,25 @@
 // Cálculo de Ranking y Medallero Institucional para Clubes de Taekwondo
 // Puntuación oficial de convocatorias de La Paz: Oro = 15 pts, Plata = 7 pts, Bronce = 3 pts
 
-import { Combate, Club, RankingClub } from '@/types';
+import { Combate, Club, Modalidad, RankingClub } from '@/types';
 
-export function calcularRankingClubes(combates: Combate[], clubes: Club[]): RankingClub[] {
+export function detectarModalidadCombate(
+  combate: Pick<Combate, 'categoriaId' | 'llaveId'>
+): Modalidad {
+  const cat = (combate.categoriaId || '').toUpperCase();
+  const llave = (combate.llaveId || '').toUpperCase();
+  return cat.includes('POOMSAE') || llave.includes('POOMSAE') ? 'POOMSAE' : 'KYORUGUI';
+}
+
+export function calcularRankingClubes(
+  combates: Combate[],
+  clubes: Club[],
+  modalidad?: Modalidad
+): RankingClub[] {
+  const combatesEvaluados = modalidad
+    ? combates.filter((c) => detectarModalidadCombate(c) === modalidad)
+    : combates;
+
   const clubesMap = new Map<string, RankingClub>();
 
   for (const c of clubes) {
@@ -20,7 +36,7 @@ export function calcularRankingClubes(combates: Combate[], clubes: Club[]): Rank
 
   // Identificar el combate final de cada llave
   const combatesPorLlave: Record<string, Combate[]> = {};
-  for (const c of combates) {
+  for (const c of combatesEvaluados) {
     if (!combatesPorLlave[c.llaveId]) {
       combatesPorLlave[c.llaveId] = [];
     }
@@ -80,4 +96,16 @@ export function calcularRankingClubes(combates: Combate[], clubes: Club[]): Rank
     if (b.medallasPlata !== a.medallasPlata) return b.medallasPlata - a.medallasPlata;
     return b.medallasBronce - a.medallasBronce;
   });
+}
+
+export function calcularRankingPorModalidad(combates: Combate[], clubes: Club[]): {
+  kyorugui: RankingClub[];
+  poomsae: RankingClub[];
+  general: RankingClub[];
+} {
+  return {
+    kyorugui: calcularRankingClubes(combates, clubes, 'KYORUGUI'),
+    poomsae: calcularRankingClubes(combates, clubes, 'POOMSAE'),
+    general: calcularRankingClubes(combates, clubes),
+  };
 }

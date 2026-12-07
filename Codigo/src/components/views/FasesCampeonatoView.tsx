@@ -381,7 +381,10 @@ export const FasesCampeonatoView: React.FC = () => {
 
   // Métricas en vivo del campeonato
   const categoriasConLlaves = Array.from(new Set(combates.map((c) => c.categoriaId))).length;
-  const pesadosAprobados = inscripciones.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
+  const inscripcionesKyorugui = inscripciones.filter(
+    (i) => detectarModalidadInscripcion(i.categoriaId) === 'KYORUGUI'
+  );
+  const pesadosAprobados = inscripcionesKyorugui.filter((i) => pesajes[i.id]?.pesajeAprobado).length;
   const inspeccionesOk = Object.values(inspecciones).filter((ins) => ins.conforme).length;
   const combatesEnCurso = combates.filter((c) => c.estado === 'EN_CURSO').length;
   const combatesFinalizados = combates.filter((c) => c.estado === 'FINALIZADO').length;
@@ -889,7 +892,7 @@ export const FasesCampeonatoView: React.FC = () => {
                     <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
                       Sin link de reunión asignado aún para Congresillo Kyorugui. Configúralo en{' '}
                       <Link href="/gestion/campeonato" className="text-indigo-300 underline font-semibold">
-                        Gestión → Campeonato
+                        Configuración → Campeonato
                       </Link>
                       .
                     </div>
@@ -965,7 +968,7 @@ export const FasesCampeonatoView: React.FC = () => {
                     <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400">
                       Sin link de reunión asignado aún para Congresillo de Poomsae. Configúralo en{' '}
                       <Link href="/gestion/campeonato" className="text-fuchsia-300 underline font-semibold">
-                        Gestión → Campeonato
+                        Configuración → Campeonato
                       </Link>
                       .
                     </div>
@@ -1012,7 +1015,7 @@ export const FasesCampeonatoView: React.FC = () => {
                   </div>
                   <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
                     <span className="text-lg font-black text-amber-400 block">
-                      {Math.max(0, inscripciones.length - pesadosAprobados)}
+                      {Math.max(0, inscripcionesKyorugui.length - pesadosAprobados)}
                     </span>
                     <span className="text-[10px] text-slate-400">Pendientes</span>
                   </div>
@@ -1575,12 +1578,24 @@ export const FasesCampeonatoView: React.FC = () => {
                           <th className="py-2 px-3">
                             {esCongresilloPoomsae ? 'Grado / Cinturón' : 'Peso Declarado (kg)'}
                           </th>
+                          {!esCongresilloPoomsae && (
+                            <th className="py-2 px-3 text-center">Estado</th>
+                          )}
                           <th className="py-2 px-3 text-right">Acción</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800 text-slate-300">
                         {grupo.items.map(({ item: insc, competidor: at }) => {
                           const cl = clubes.find((c) => c.id === insc.clubId);
+                          const estadoInsc = insc.estado || 'PENDIENTE';
+                          const estiloEstado =
+                            estadoInsc === 'APROBADA'
+                              ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60'
+                              : estadoInsc === 'OBSERVADA'
+                                ? 'bg-orange-950/80 text-orange-300 border-orange-700/60'
+                                : estadoInsc === 'RECHAZADA'
+                                  ? 'bg-rose-950/80 text-rose-300 border-rose-700/60'
+                                  : 'bg-amber-950/80 text-amber-300 border-amber-700/60';
                           return (
                             <tr key={insc.id} className="hover:bg-slate-900/50">
                               <td className="py-2.5 px-3 font-bold text-white">
@@ -1615,6 +1630,15 @@ export const FasesCampeonatoView: React.FC = () => {
                                   />
                                 )}
                               </td>
+                              {!esCongresilloPoomsae && (
+                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                  <span
+                                    className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${estiloEstado}`}
+                                  >
+                                    {estadoInsc}
+                                  </span>
+                                </td>
+                              )}
                               <td className="py-2.5 px-3 text-right">
                                 <div className="inline-flex items-center justify-end gap-1.5">
                                   {!esCongresilloPoomsae && (

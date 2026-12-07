@@ -609,7 +609,7 @@ export function obtenerPestanasPermitidas(rol: RolUsuario): PestanaNav[] {
     },
     {
       id: 'gestion',
-      label: 'Gestión',
+      label: 'Configuración',
       modulo: 'gestion',
       href: '/gestion',
       submodulos: [

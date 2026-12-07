@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useChampionship } from '@/context/ChampionshipContext';
+import { useTheme } from '@/context/ThemeContext';
 import { ModuloSistema } from '@/lib/firebase/authService';
 import {
   Settings,
@@ -14,12 +15,16 @@ import {
   GitBranch,
   ArrowRight,
   Sparkles,
+  Sun,
+  Moon,
+  Palette,
 } from 'lucide-react';
 
 export const GestionHubView: React.FC = () => {
   const {
     campeonatos,
     competidores,
+    inscripciones,
     municipios,
     clubes,
     usuarios,
@@ -27,9 +32,15 @@ export const GestionHubView: React.FC = () => {
     sorteosFormas,
     puedeVerModulo,
   } = useChampionship();
+  const { tema, setTema } = useTheme();
 
   const categoriasConLlaves = Array.from(new Set(combates.map((c) => c.categoriaId))).length;
-  const formasSorteadasCount = Object.keys(sorteosFormas).length;
+  const inscripcionesPoomsaeCount = inscripciones.filter((i) =>
+    i.categoriaId.toUpperCase().includes('POOMSAE')
+  ).length;
+  const formasSorteadasCount = Object.values(sorteosFormas).filter(
+    (s) => s.modalidad === 'POOMSAE'
+  ).length;
 
   const submodulos: {
     id: string;
@@ -68,15 +79,15 @@ export const GestionHubView: React.FC = () => {
     },
     {
       id: 'competidores_categorias',
-      titulo: 'Competidores y sorteo de formas',
+      titulo: 'Formas (Poomsae) y sorteo',
       descripcion:
-        'Listado de competidores agrupados por categorías, ajustes de datos por el Administrador y sorteo oficial de formas (Poomsae).',
+        'Listado exclusivo de atletas de Poomsae agrupados por categorías, ajustes de datos por el Administrador y sorteo oficial de formas.',
       href: '/gestion/competidores',
       modulo: 'inscripciones',
       icono: Sparkles,
       colorIcono: 'bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30',
       colorBorde: 'hover:border-fuchsia-500/60',
-      dato: `${competidores.length} atletas • ${formasSorteadasCount} sorteo(s) de formas`,
+      dato: `${inscripcionesPoomsaeCount} atletas Poomsae • ${formasSorteadasCount} sorteo(s) de formas`,
     },
     {
       id: 'municipios',
@@ -132,15 +143,59 @@ export const GestionHubView: React.FC = () => {
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/60 rounded-2xl p-6 shadow-xl">
-        <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold mb-3">
-          <Settings className="w-4 h-4 text-amber-400" />
-          <span>Administración y Operación Institucional ADTKDLP</span>
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/60 rounded-2xl p-6 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div>
+          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold mb-3">
+            <Settings className="w-4 h-4 text-amber-400" />
+            <span>Administración y Configuración Institucional ADTKDLP</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-black text-white">Módulo de Configuración</h2>
+          <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
+            Selecciona el submódulo que deseas administrar o ajusta la apariencia visual del sistema (Modo Claro / Modo Oscuro).
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-black text-white">Módulo de Gestión</h2>
-        <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-          Selecciona el submódulo que deseas administrar. Las opciones disponibles se ajustan automáticamente a los permisos de tu rol.
-        </p>
+
+        {/* Selector global de Tema Claro / Oscuro dentro de Configuración */}
+        <div className="bg-slate-950/80 border border-slate-700/80 rounded-2xl p-4 min-w-[270px] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center space-x-1.5 text-xs font-bold text-white">
+              <Palette className="w-4 h-4 text-indigo-400" />
+              <span>Apariencia del Sistema</span>
+            </span>
+            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-700/60">
+              {tema === 'light' ? 'Claro' : 'Oscuro'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setTema('light')}
+              className={`flex items-center justify-center space-x-2 py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                tema === 'light'
+                  ? 'bg-amber-500 text-white border-amber-400 shadow-md'
+                  : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+              }`}
+            >
+              <Sun className="w-4 h-4" />
+              <span>Modo Claro</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTema('dark')}
+              className={`flex items-center justify-center space-x-2 py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                tema === 'dark'
+                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-md'
+                  : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+              }`}
+            >
+              <Moon className="w-4 h-4" />
+              <span>Modo Oscuro</span>
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-400">
+            El cambio se aplica en todo el sistema y se guarda automáticamente.
+          </p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
